@@ -8,7 +8,7 @@ import {
 	toDiffScopeOptions,
 } from "./diff-scope-options.js";
 import { runPrep } from "./prep.js";
-import { show } from "./show.js";
+import { openRun, show } from "./show.js";
 
 const require = createRequire(import.meta.url);
 const { version } = require("../package.json") as { version: string };
@@ -49,6 +49,12 @@ addDiffScopeOptions(
 ).action(async (jsonPath: string, refs: string[], opts: DiffCommandOptions) => {
 	await show(jsonPath, toDiffScopeOptions(refs, opts));
 });
+
+program
+	.command("open")
+	.description("Reopen a saved review in a local browser")
+	.argument("<run-id>", "The id after /runs/ in the review's page link")
+	.action(openRun);
 
 program.addCommand(commentsCommand());
 
