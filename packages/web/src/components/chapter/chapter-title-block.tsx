@@ -1,7 +1,9 @@
 import type { Chapter } from "@stagereview/types/chapters";
 import { MessageSquare } from "lucide-react";
 import { Markdown } from "@/components/ui/markdown";
+import { splitChapterTitle } from "@/lib/chapter-change";
 import type { LineCounts } from "@/lib/remaining-line-counts";
+import { ChapterChangeBadge } from "./chapter-change-badge";
 import { RiskChip } from "./risk-badge";
 
 interface ChapterTitleBlockProps {
@@ -11,10 +13,16 @@ interface ChapterTitleBlockProps {
 }
 
 export function ChapterTitleBlock({ chapter, counts, commentCount }: ChapterTitleBlockProps) {
+	const { change, title } = splitChapterTitle(chapter.title);
 	return (
 		<>
+			{change && (
+				<div className="pb-1.5 pl-[var(--panel-pl,2rem)]">
+					<ChapterChangeBadge change={change} />
+				</div>
+			)}
 			<Markdown
-				content={chapter.title}
+				content={title}
 				inheritSize
 				className="pb-2 pl-[var(--panel-pl,2rem)] pr-[var(--panel-pr,1rem)] font-semibold text-base leading-snug [&_.md-p]:my-0"
 			/>

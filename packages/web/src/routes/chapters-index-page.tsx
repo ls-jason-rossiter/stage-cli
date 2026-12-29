@@ -9,6 +9,7 @@ import {
 	MessageSquare,
 } from "lucide-react";
 import { useCallback, useMemo } from "react";
+import { CHANGE_EDGE_COLORS, ChapterChangeBadge } from "@/components/chapter/chapter-change-badge";
 import { RiskBadge } from "@/components/chapter/risk-badge";
 import { OverviewColumnHeader } from "@/components/pull-request/overview-column-header";
 import { SectionLabel } from "@/components/pull-request/section-label";
@@ -17,6 +18,7 @@ import { LineCounts } from "@/components/shared/line-counts";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { splitChapterTitle } from "@/lib/chapter-change";
 import { useChapterContext } from "@/lib/chapter-context";
 import { formatAllChaptersAsMarkdown } from "@/lib/format-chapter-markdown";
 import {
@@ -60,6 +62,7 @@ function ChaptersList({ chapters, runId }: { chapters: Chapter[]; runId: string 
 				const commentCount = chapterCommentCounts.get(ch.id) ?? 0;
 				const fileCount = new Set(ch.hunkRefs.map((h) => h.filePath)).size;
 				const isNextToReview = index === firstUnviewedIndex;
+				const { change, title } = splitChapterTitle(ch.title);
 
 				return (
 					<div
@@ -76,6 +79,13 @@ function ChaptersList({ chapters, runId }: { chapters: Chapter[]; runId: string 
 								index === total - 1 && "rounded-b-lg",
 							)}
 						/>
+
+						{change && !isViewed && (
+							<span
+								className={cn("absolute inset-y-0 left-0 w-1", CHANGE_EDGE_COLORS[change])}
+								aria-hidden="true"
+							/>
+						)}
 
 						<Tooltip>
 							<TooltipTrigger asChild>
@@ -114,13 +124,14 @@ function ChaptersList({ chapters, runId }: { chapters: Chapter[]; runId: string 
 							<div className="min-w-0 flex-1">
 								<div className="flex items-center gap-2">
 									<span className="shrink-0 text-muted-foreground text-xs">{ch.order + 1}</span>
+									{change && <ChapterChangeBadge change={change} isViewed={isViewed} />}
 									<span
 										className={cn(
 											"truncate font-medium text-foreground text-sm group-hover:text-primary",
 											isViewed && "text-muted-foreground",
 										)}
 									>
-										{ch.title}
+										{title}
 									</span>
 								</div>
 								<div className="mt-0.5 flex items-center gap-1.5 text-muted-foreground text-xs">
