@@ -1,13 +1,15 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Prologue } from "@stagereview/types/prologue";
+import { eq } from "drizzle-orm";
 import open from "open";
 import {
 	buildOtherChangesChapter,
 	makeOtherChangesChapter,
 	OTHER_CHANGES_CHAPTER_ID,
 } from "./build-other-changes.js";
-import { closeDb, getDb } from "./db/client.js";
+import { closeDb, getDb, type StageDb } from "./db/client.js";
+import { chapterRun } from "./db/schema/index.js";
 import { parseGitDiff } from "./diff-parser.js";
 import { filterFilesForLlm, loadStageIgnore } from "./filter-files.js";
 import { getRawDiffForScope, readRepoContext, readRepoRoot } from "./git.js";
@@ -44,7 +46,22 @@ export async function show(jsonPath: string, options: DiffScopeOptions): Promise
 	const { chaptersFile, prNumber } = await buildChaptersFile(jsonPath, options);
 	const repoContext = readRepoContext();
 	const { runId } = insertChaptersFile(db, chaptersFile, repoContext, prNumber);
+	await serveRun(db, runId);
+}
 
+/** Reopen a saved run as it was left, instead of importing its chapters as a new one. */
+export async function openRun(runId: string): Promise<void> {
+	const db = getDb();
+	const run = db
+		.select({ id: chapterRun.id })
+		.from(chapterRun)
+		.where(eq(chapterRun.id, runId))
+		.get();
+	if (!run) throw new Error(`Run ${runId} not found in this repository.`);
+	await serveRun(db, run.id);
+}
+
+async function serveRun(db: StageDb, runId: string): Promise<void> {
 	const handle = await startServer({
 		routes: [
 			...runRoutes(db),

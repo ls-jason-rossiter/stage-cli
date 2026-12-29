@@ -37,6 +37,7 @@ This is a fork of [ReviewStage/stage-cli](https://github.com/ReviewStage/stage-c
 | **Comments on changed lines** | Counted in the chapter's comment badge, but not shown there | Listed under "Outdated comments" in the chapter showing their file |
 | **Viewed files** | Stop syncing with GitHub once the PR has new commits | Keep syncing, except files changed since the review. After a force-push, or when 300 or more files changed, they're saved in the review only |
 | **Comments in the UI** | Can be local or on GitHub | Always go to the GitHub PR. Commenting is turned off when that isn't possible, such as for uncommitted changes |
+| **Coming back to a review** | No command to reopen one | `stagereview open <run-id>` reopens it with your progress, using the id in the page's link |
 | **Resolving a thread** | No progress shown | Shows a spinner |
 
 The npm package is the original Stage and has none of these changes. To use this fork, build it from
@@ -48,10 +49,11 @@ cd stage-cli
 pnpm install
 pnpm build
 npm install -g ./packages/cli
-npx skills add ls-jason-rossiter/stage-cli
+npx skills add ls-jason-rossiter/stage-cli --global
 ```
 
-Keep the clone, because the installed command runs from it. The install steps below are for the
+Keep the clone, because the installed command runs from it. `stagereview --version` ends in `-fork.`
+and a number when the fork is the one installed. The install steps below are for the
 original Stage.
 
 ## Install

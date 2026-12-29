@@ -17,9 +17,9 @@ Run this check before any other work. If it fails, stop with the error message â
 1. **`stagereview` is installed.** Run `which stagereview`. If it exits non-zero, instruct the user:
 
    ```
-   stagereview is not installed. Run:
+   stagereview is not installed. Follow the install steps at:
 
-       npm install -g stagereview
+       https://github.com/ls-jason-rossiter/stage-cli#about-this-fork
    ```
 
 ## Arguments
