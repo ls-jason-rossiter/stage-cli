@@ -78,7 +78,10 @@ describe("review API — GitHub boundaries", () => {
 
 		expect(read.status).toBe(200);
 		expect(review.github).toBe("available");
-		expect(review.threads).toHaveLength(0);
+		expect(review.threads.length).toBeGreaterThan(0);
+		expect(review.threads.every((t: { startLine: number | null }) => t.startLine === null)).toBe(
+			true,
+		);
 		expect(review.pendingComments).toHaveLength(1);
 		expect(review.hasPendingReview).toBe(true);
 		expect(review.canWriteToGitHub).toBe(false);
@@ -121,7 +124,10 @@ describe("review API — GitHub boundaries", () => {
 
 		expect(read.status).toBe(200);
 		expect(review.github).toBe("available");
-		expect(review.threads).toHaveLength(0);
+		expect(review.threads.length).toBeGreaterThan(0);
+		expect(review.threads.every((t: { startLine: number | null }) => t.startLine === null)).toBe(
+			true,
+		);
 		expect(review.pendingComments).toHaveLength(1);
 		expect(review.hasPendingReview).toBe(true);
 		expect(review.canWriteToGitHub).toBe(false);

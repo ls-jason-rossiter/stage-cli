@@ -5,8 +5,10 @@ import {
 	buildChapterCommentCountsMap,
 	buildFileCommentCountsMap,
 	buildHunkRangeIndex,
+	buildRenameMap,
 	type CommentThreadLike,
 	type HunkRangeSource,
+	placeOutdatedThreads,
 } from "../comment-counts";
 
 function thread(
@@ -191,10 +193,7 @@ describe("buildChapterCommentCountsMap", () => {
 		expect(counts.get("ch-1")).toBe(1);
 	});
 
-	it("matches an outdated thread by its original line against the old-file range", () => {
-		// The original_line fallback: an outdated comment (line=null) matches
-		// when its frozen anchor falls in the hunk's old-file range,
-		// regardless of side.
+	it("counts an outdated thread in the chapter showing its file", () => {
 		const index = buildHunkRangeIndex([
 			makeFile("src/app.ts", [{ oldStart: 10, oldLines: 5, newStart: 20, newLines: 8 }]),
 		]);
@@ -205,19 +204,6 @@ describe("buildChapterCommentCountsMap", () => {
 		]);
 
 		expect(counts.get("ch-1")).toBe(1);
-	});
-
-	it("does not count an outdated thread whose original line misses the old-file range", () => {
-		const index = buildHunkRangeIndex([
-			makeFile("src/app.ts", [{ oldStart: 10, oldLines: 5, newStart: 20, newLines: 8 }]),
-		]);
-		const chapter = { id: "ch-1", hunkRefs: [{ filePath: "src/app.ts", oldStart: 10 }] };
-
-		const counts = buildChapterCommentCountsMap([chapter], index, [
-			outdatedThread("src/app.ts", 22),
-		]);
-
-		expect(counts.get("ch-1")).toBe(0);
 	});
 
 	it("returns zero for a thread on a file no chapter references", () => {
@@ -329,5 +315,67 @@ describe("buildChapterCommentCountsMap", () => {
 		const counts = buildChapterCommentCountsMap([chapter], index, [fileThread("elsewhere.ts")]);
 
 		expect(counts.get("ch-1")).toBe(0);
+	});
+});
+
+describe("placeOutdatedThreads", () => {
+	const files = [
+		makeFile("src/new.ts", [{ oldStart: 0, oldLines: 0, newStart: 1, newLines: 70 }]),
+		makeFile("src/split.ts", [
+			{ oldStart: 10, oldLines: 5, newStart: 10, newLines: 5 },
+			{ oldStart: 100, oldLines: 5, newStart: 200, newLines: 5 },
+		]),
+		{ ...makeFile("lib/moved.ts", []), prevName: "src/moved.ts" },
+	];
+	const chapters = [
+		{
+			id: "one",
+			hunkRefs: [
+				{ filePath: "src/split.ts", oldStart: 10 },
+				{ filePath: "lib/moved.ts", oldStart: 0 },
+			],
+		},
+		{
+			id: "two",
+			hunkRefs: [
+				{ filePath: "src/split.ts", oldStart: 100 },
+				{ filePath: "src/new.ts", oldStart: 0 },
+			],
+		},
+	];
+	const place = (thread: CommentThreadLike) => {
+		const placed = placeOutdatedThreads(
+			chapters,
+			buildHunkRangeIndex(files),
+			buildRenameMap(files),
+			[thread],
+		);
+		return {
+			chapters: [...placed.byChapter.keys()],
+			withoutChapter: placed.withoutChapter.length,
+		};
+	};
+
+	it.each([
+		["a file the PR adds", "src/new.ts", 266, "two"],
+		["the nearer of two chapters", "src/split.ts", 180, "two"],
+		["the other of two chapters", "src/split.ts", 30, "one"],
+		["a renamed file, by its old path", "src/moved.ts", 5, "one"],
+	])("places a thread on %s", (_name, path, line, chapterId) => {
+		expect(place(outdatedThread(path, line))).toEqual({
+			chapters: [chapterId],
+			withoutChapter: 0,
+		});
+	});
+
+	it("keeps a thread whose file left the PR", () => {
+		expect(place(outdatedThread("src/gone.ts", 5))).toEqual({ chapters: [], withoutChapter: 1 });
+	});
+
+	it("ignores threads that still have a line", () => {
+		expect(place({ ...thread("src/split.ts", 12), subjectType: SUBJECT_TYPE.LINE })).toEqual({
+			chapters: [],
+			withoutChapter: 0,
+		});
 	});
 });

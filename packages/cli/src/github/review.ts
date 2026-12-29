@@ -166,6 +166,8 @@ export interface LoadedReviewThread {
 	/** The anchor frozen at thread creation — all an outdated thread has left. */
 	originalLine: number | null;
 	originalStartLine: number | null;
+	/** The code when the thread was started; empty for whole-file threads. */
+	diffHunk: string;
 	comments: ReviewComment[];
 }
 
@@ -311,6 +313,7 @@ export async function getReview(
 				startSide: node.startDiffSide,
 				originalLine: node.originalLine,
 				originalStartLine: node.originalStartLine,
+				diffHunk: root.diffHunk,
 				comments: comments.map(toReviewComment),
 			};
 			allThreads.push(loadedThread);

@@ -7,7 +7,8 @@ import { SUBJECT_TYPE, type SubjectType } from "@stagereview/types/review";
  * so a thread counts toward the file it is anchored to and toward every
  * chapter with a hunk whose line range contains the thread's anchor on its
  * side. Whole-file threads have no anchor and count toward every chapter
- * containing any hunk of their file.
+ * containing any hunk of their file. Outdated threads count toward the one
+ * chapter `placeOutdatedThreads` puts them in.
  */
 
 export interface CommentThreadLike {
@@ -49,6 +50,7 @@ export type HunkRangeIndex = Map<string, Map<number, HunkRange>>;
 /** The subset of Pierre's `FileDiffMetadata` the range index needs. */
 export interface HunkRangeSource {
 	name: string;
+	prevName?: string;
 	hunks: readonly {
 		deletionStart: number;
 		deletionCount: number;
@@ -83,18 +85,10 @@ export function buildHunkRangeIndex(files: readonly HunkRangeSource[]): HunkRang
 /**
  * A line thread's anchor (`endLine`, GitHub's `line`) must fall inside the
  * hunk's range on the thread's side. Whole-file threads are matched by path
- * before this runs. Outdated threads (GitHub nulled their `line` once the
- * code moved) fall back to the frozen original anchor (`original_line`)
- * against the hunk's old-file range.
+ * before this runs, and outdated threads by `placeOutdatedThreads`.
  */
 function threadMatchesHunk(thread: CommentThreadLike, hunk: HunkRange): boolean {
-	if (thread.endLine === null) {
-		return (
-			thread.originalLine != null &&
-			thread.originalLine >= hunk.oldStart &&
-			thread.originalLine < hunk.oldStart + hunk.oldLines
-		);
-	}
+	if (thread.endLine === null) return false;
 	if (thread.side === DIFF_SIDE.DELETIONS) {
 		return thread.endLine >= hunk.oldStart && thread.endLine < hunk.oldStart + hunk.oldLines;
 	}
@@ -133,10 +127,85 @@ function resolveChapterHunkRanges(
 	return result;
 }
 
+/** Maps each renamed file's old path to its new one. */
+export function buildRenameMap(files: readonly HunkRangeSource[]): ReadonlyMap<string, string> {
+	const renames = new Map<string, string>();
+	for (const file of files) {
+		if (file.prevName && file.prevName !== file.name) renames.set(file.prevName, file.name);
+	}
+	return renames;
+}
+
+function distanceToHunk(thread: CommentThreadLike, hunk: HunkRange): number {
+	const line = thread.originalLine ?? 0;
+	const isOldSide = thread.side === DIFF_SIDE.DELETIONS;
+	const start = isOldSide ? hunk.oldStart : hunk.newStart;
+	const end = start + Math.max((isOldSide ? hunk.oldLines : hunk.newLines) - 1, 0);
+	return Math.max(start - line, line - end, 0);
+}
+
+export function isOutdatedThread(thread: CommentThreadLike): boolean {
+	return thread.endLine === null && thread.subjectType === SUBJECT_TYPE.LINE;
+}
+
+export interface PlacedOutdatedThreads<T> {
+	byChapter: ReadonlyMap<string, T[]>;
+	/** Threads on files that no chapter shows, e.g. ones the PR no longer changes. */
+	withoutChapter: T[];
+}
+
+/**
+ * Puts each outdated thread in exactly one chapter: the one showing its file,
+ * or, when several do, the one whose code is nearest its original line.
+ */
+export function placeOutdatedThreads<T extends CommentThreadLike>(
+	chapters: readonly ChapterCommentSource[],
+	index: HunkRangeIndex,
+	renames: ReadonlyMap<string, string>,
+	threads: readonly T[],
+): PlacedOutdatedThreads<T> {
+	const byChapter = new Map<string, T[]>();
+	const withoutChapter: T[] = [];
+	for (const thread of threads) {
+		if (!isOutdatedThread(thread)) continue;
+		const path = index.has(thread.filePath)
+			? thread.filePath
+			: (renames.get(thread.filePath) ?? thread.filePath);
+		const hunks = index.get(path);
+		let nearest: { chapterId: string; distance: number } | null = null;
+		for (const chapter of chapters) {
+			for (const ref of chapter.hunkRefs) {
+				if (ref.filePath !== path) continue;
+				const hunk = hunks?.get(ref.oldStart);
+				const isHeaderOnly = ref.oldStart === HEADER_ONLY_OLD_START && hunks?.size === 0;
+				if (!hunk && !isHeaderOnly) continue;
+				const distance = hunk ? distanceToHunk(thread, hunk) : 0;
+				if (nearest === null || distance < nearest.distance) {
+					nearest = { chapterId: chapter.id, distance };
+				}
+			}
+		}
+		if (nearest === null) {
+			withoutChapter.push(thread);
+			continue;
+		}
+		const placed = byChapter.get(nearest.chapterId);
+		if (placed) placed.push(thread);
+		else byChapter.set(nearest.chapterId, [thread]);
+	}
+	return { byChapter, withoutChapter };
+}
+
 export function buildChapterCommentCountsMap(
 	chapters: readonly ChapterCommentSource[],
 	index: HunkRangeIndex,
 	threads: readonly CommentThreadLike[],
+	outdated: PlacedOutdatedThreads<unknown> = placeOutdatedThreads(
+		chapters,
+		index,
+		new Map(),
+		threads,
+	),
 ): Map<string, number> {
 	const counts = new Map<string, number>(chapters.map((chapter) => [chapter.id, 0]));
 	if (threads.length === 0) return counts;
@@ -153,7 +222,7 @@ export function buildChapterCommentCountsMap(
 			if (index.get(ref.filePath)?.size === 0) chapterPaths.add(ref.filePath);
 		}
 
-		let count = 0;
+		let count = outdated.byChapter.get(chapter.id)?.length ?? 0;
 		for (const thread of threads) {
 			if (thread.subjectType === SUBJECT_TYPE.FILE) {
 				if (chapterPaths.has(thread.filePath)) count++;

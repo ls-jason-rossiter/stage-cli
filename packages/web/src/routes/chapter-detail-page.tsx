@@ -4,6 +4,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 import { ChapterSidePanel } from "@/components/chapter";
+import { OutdatedComments } from "@/components/comments/outdated-comments";
 import {
 	type ChapterOverlayProps,
 	CONTENT_COLUMN_MIN_HEIGHT,
@@ -81,7 +82,7 @@ function ChapterDetailContent({
 	patch,
 	fileContents,
 }: ChapterDetailContentProps) {
-	const { runId, chapters: allChapters } = useChapterContext();
+	const { runId, chapters: allChapters, outdatedThreads } = useChapterContext();
 	const view = useViewState(runId);
 	const { panelPosition } = useChapterSettings();
 	const [focusedKeyChangeId, setFocusedKeyChangeId] = useState<string | null>(null);
@@ -342,6 +343,11 @@ function ChapterDetailContent({
 				/>
 			}
 		>
+			<OutdatedComments
+				key={`outdated-${chapter.id}`}
+				threads={outdatedThreads.byChapter.get(chapter.id) ?? []}
+				className="mb-4"
+			/>
 			<FileDiffList
 				key={chapter.id}
 				ref={diffListRef}

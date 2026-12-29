@@ -1,6 +1,13 @@
 import type { Chapter } from "@stagereview/types/chapters";
+import type { GitHubOutdatedReviewThread, ReviewThread } from "@stagereview/types/review";
 import { createContext, type ReactNode, use, useMemo } from "react";
-import { buildChapterCommentCountsMap, buildHunkRangeIndex } from "./comment-counts";
+import {
+	buildChapterCommentCountsMap,
+	buildHunkRangeIndex,
+	buildRenameMap,
+	type PlacedOutdatedThreads,
+	placeOutdatedThreads,
+} from "./comment-counts";
 import { filterFilesForChapter } from "./filter-files-for-chapter";
 import { parsePatchToFileDiffs } from "./parse-diff";
 import { useReviewContext } from "./review-context";
@@ -18,6 +25,17 @@ interface ChapterContextValue {
 	chapterLineCountsMap: ReadonlyMap<string, ChapterLineCounts>;
 	// Threads matched to each chapter's hunk ranges, keyed by chapter id.
 	chapterCommentCounts: ReadonlyMap<string, number>;
+	// Threads with no line in this diff, matched to the chapter showing their file.
+	outdatedThreads: PlacedOutdatedThreads<GitHubOutdatedReviewThread>;
+}
+
+const NO_OUTDATED_THREADS: PlacedOutdatedThreads<GitHubOutdatedReviewThread> = {
+	byChapter: new Map(),
+	withoutChapter: [],
+};
+
+function isOutdatedReviewThread(thread: ReviewThread): thread is GitHubOutdatedReviewThread {
+	return "originalLine" in thread;
 }
 
 const ChapterContext = createContext<ChapterContextValue | null>(null);
@@ -56,19 +74,34 @@ export function ChapterProvider({ runId, children }: { runId: string; children: 
 		[chapters, diffData?.patch],
 	);
 
-	const hunkRangeIndex = useMemo(
-		() => buildHunkRangeIndex(diffData?.patch ? parsePatchToFileDiffs(diffData.patch) : []),
+	const fileDiffs = useMemo(
+		() => (diffData?.patch ? parsePatchToFileDiffs(diffData.patch) : []),
 		[diffData?.patch],
+	);
+	const hunkRangeIndex = useMemo(() => buildHunkRangeIndex(fileDiffs), [fileDiffs]);
+
+	const isLoaded = diffData !== undefined && chapters.length > 0;
+	const outdatedThreads = useMemo(
+		() =>
+			isLoaded
+				? placeOutdatedThreads(
+						chapters,
+						hunkRangeIndex,
+						buildRenameMap(fileDiffs),
+						threads.filter(isOutdatedReviewThread),
+					)
+				: NO_OUTDATED_THREADS,
+		[isLoaded, chapters, hunkRangeIndex, fileDiffs, threads],
 	);
 
 	const chapterCommentCounts = useMemo(
-		() => buildChapterCommentCountsMap(chapters, hunkRangeIndex, threads),
-		[chapters, hunkRangeIndex, threads],
+		() => buildChapterCommentCountsMap(chapters, hunkRangeIndex, threads, outdatedThreads),
+		[chapters, hunkRangeIndex, threads, outdatedThreads],
 	);
 
 	const value = useMemo<ChapterContextValue>(
-		() => ({ runId, chapters, chapterLineCountsMap, chapterCommentCounts }),
-		[runId, chapters, chapterLineCountsMap, chapterCommentCounts],
+		() => ({ runId, chapters, chapterLineCountsMap, chapterCommentCounts, outdatedThreads }),
+		[runId, chapters, chapterLineCountsMap, chapterCommentCounts, outdatedThreads],
 	);
 
 	return <ChapterContext value={value}>{children}</ChapterContext>;

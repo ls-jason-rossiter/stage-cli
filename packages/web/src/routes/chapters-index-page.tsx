@@ -11,6 +11,7 @@ import {
 import { useCallback, useMemo } from "react";
 import { CHANGE_EDGE_COLORS, ChapterChangeBadge } from "@/components/chapter/chapter-change-badge";
 import { RiskBadge } from "@/components/chapter/risk-badge";
+import { OutdatedComments } from "@/components/comments/outdated-comments";
 import { OverviewColumnHeader } from "@/components/pull-request/overview-column-header";
 import { SectionLabel } from "@/components/pull-request/section-label";
 import { CopyMarkdownButton } from "@/components/shared/copy-markdown-button";
@@ -212,6 +213,7 @@ interface ChaptersIndexPageProps {
 
 export function ChaptersIndexPage({ chapters, runId, isLoading }: ChaptersIndexPageProps) {
 	const { data: diffData } = useDiffPatch(runId);
+	const { outdatedThreads } = useChapterContext();
 	// Gate on the diff query having settled, not on a non-empty patch, so the button
 	// still shows for a legitimately empty diff (the formatter just omits file sections).
 	const diffLoaded = diffData !== undefined;
@@ -235,7 +237,14 @@ export function ChaptersIndexPage({ chapters, runId, isLoading }: ChaptersIndexP
 			{isLoading || !chapters ? (
 				<ChapterLoadingSkeleton />
 			) : chapters.length === 0 ? null : (
-				<ChaptersList chapters={chapters} runId={runId} />
+				<>
+					<ChaptersList chapters={chapters} runId={runId} />
+					<OutdatedComments
+						threads={outdatedThreads.withoutChapter}
+						isWithoutChapter
+						className="mt-4"
+					/>
+				</>
 			)}
 		</div>
 	);

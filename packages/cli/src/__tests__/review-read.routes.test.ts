@@ -128,6 +128,7 @@ describe("review API — read", () => {
 			endLine: null,
 			originalLine: 7,
 			originalStartLine: null,
+			diffHunk: "@@ -6,2 +6,2 @@\n-stale line\n+fresh line",
 		});
 	});
 
@@ -226,6 +227,20 @@ describe("review API — read", () => {
 			relation: "ahead",
 			newCommits: 2,
 			compareUrl: `https://github.com/owner/repo/compare/${reviewedSha}...${HEAD}`,
+		});
+	});
+
+	it("keeps the PR's comments, without lines, once the PR has moved on", async () => {
+		await harness.writeGhShim(REVIEW_QUERY_RESULT, { drift: { status: "ahead", ahead_by: 1 } });
+
+		const review = await readReview({ headSha: "3".repeat(40) });
+
+		expect(review.canWriteToGitHub).toBe(false);
+		expect(review.threads.find((t) => t.id === "THREAD_sub")).toMatchObject({
+			startLine: null,
+			endLine: null,
+			originalLine: 10,
+			diffHunk: expect.stringContaining("+new submitted line"),
 		});
 	});
 

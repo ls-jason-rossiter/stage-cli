@@ -242,6 +242,7 @@ function toGitHubOutdatedThreadDto(
 		endLine: null,
 		originalLine,
 		originalStartLine: t.originalStartLine,
+		diffHunk: t.diffHunk,
 	};
 }
 
@@ -261,6 +262,18 @@ function toGitHubThreadDtos(review: GitHubReview): GitHubReviewThreadDto[] {
 		}
 	}
 	return dtos;
+}
+
+/**
+ * The PR's threads for a run that isn't its current diff. Live anchors describe
+ * code this run doesn't show, so every line thread is sent without one.
+ */
+function toUnanchoredThreadDtos(review: GitHubReview): GitHubReviewThreadDto[] {
+	return review.allThreads.flatMap((t) => {
+		if (t.subjectType === SUBJECT_TYPE.FILE) return [toGitHubFileThreadDto(t)];
+		const originalLine = t.originalLine ?? t.line;
+		return originalLine === null ? [] : [toGitHubOutdatedThreadDto(t, originalLine)];
+	});
 }
 
 /**
@@ -312,8 +325,8 @@ export async function getReviewForRun(db: StageDb, run: ChapterRunRow): Promise<
 	}
 
 	// The PR's live threads anchor to its head-commit diff. If this run isn't that
-	// exact diff, overlaying them would mis-anchor comments on unrelated lines, so we
-	// surface only local line threads. Keep the pending-review lifecycle visible so
+	// exact diff, overlaying them would mis-anchor comments on unrelated lines, so
+	// they're sent without a line. Keep the pending-review lifecycle visible so
 	// the viewer can inspect and discard drafts even though this run is read-only.
 	const writeBlock = writeBlockFor(run, review);
 	if (!runMatchesPrDiff(run, review)) {
@@ -325,6 +338,7 @@ export async function getReviewForRun(db: StageDb, run: ChapterRunRow): Promise<
 		return {
 			...base,
 			github: GITHUB_REVIEW_STATUS.AVAILABLE,
+			threads: [...localThreads, ...toUnanchoredThreadDtos(review)],
 			pendingComments: review.pendingComments,
 			hasPendingReview: review.pendingReviewNodeId !== null,
 			pendingReviewBody: review.pendingReviewBody,

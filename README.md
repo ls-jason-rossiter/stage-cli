@@ -135,6 +135,9 @@ subject to your GitHub permissions.
 The header shows the commit the review was made against. If the PR gains commits afterwards, a banner
 says how many and links to what changed.
 
+Comments whose line has since changed appear in an "Outdated comments" section at the top of the
+chapter showing their file, with the code they were made on.
+
 ### Update a review after new commits
 
 ```
