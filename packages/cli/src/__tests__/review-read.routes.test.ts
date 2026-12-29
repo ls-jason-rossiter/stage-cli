@@ -1,6 +1,8 @@
 import { ReviewResponseSchema } from "@stagereview/types/review";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+	HEAD,
+	makeClosedReview,
 	makeCrossSideRangeReview,
 	makeFileLevelThreadReview,
 	REVIEW_QUERY_RESULT,
@@ -201,5 +203,59 @@ describe("review API — read", () => {
 		expect(stderr).toHaveBeenCalledWith(
 			expect.stringContaining("Pull request not found on GitHub"),
 		);
+	});
+
+	async function readReview(run: Parameters<typeof harness.insertRun>[0] = {}) {
+		const runId = harness.insertRun(run);
+		const res = await harness.request(await harness.start(), "GET", `/api/runs/${runId}/review`);
+		return ReviewResponseSchema.parse(JSON.parse(res.body));
+	}
+
+	it("counts the commits a PR gained since the run", async () => {
+		await harness.writeGhShim(REVIEW_QUERY_RESULT, { drift: { status: "ahead", ahead_by: 2 } });
+		const reviewedSha = "1".repeat(40);
+
+		const review = await readReview({ headSha: reviewedSha });
+
+		expect(review.canWriteToGitHub).toBe(false);
+		expect(review.writeBlock).toBe("head-moved");
+		expect(review.drift).toEqual({
+			prNumber: harness.pullRequestNumber,
+			reviewedSha,
+			headSha: HEAD,
+			relation: "ahead",
+			newCommits: 2,
+			compareUrl: `https://github.com/owner/repo/compare/${reviewedSha}...${HEAD}`,
+		});
+	});
+
+	it("still reports drift when GitHub can't compare the commits", async () => {
+		await harness.writeGhShim(REVIEW_QUERY_RESULT, { drift: null });
+
+		const review = await readReview({ headSha: "2".repeat(40) });
+
+		expect(review.writeBlock).toBe("head-moved");
+		expect(review.drift).toMatchObject({ relation: "unknown", newCommits: 0 });
+	});
+
+	it("explains every other reason GitHub writes are off", async () => {
+		vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+		expect(await readReview({ originUrl: null })).toMatchObject({
+			writeBlock: "no-pull-request",
+			drift: null,
+		});
+
+		await harness.writeGhShim(REVIEW_QUERY_RESULT);
+		expect(await readReview()).toMatchObject({ canWriteToGitHub: true, writeBlock: null });
+		expect(await readReview({ committed: false })).toMatchObject({ writeBlock: "uncommitted" });
+
+		await harness.writeGhShim(REVIEW_QUERY_RESULT, { mergeBaseOid: "d".repeat(40) });
+		expect(await readReview()).toMatchObject({ writeBlock: "base-moved", drift: null });
+
+		await harness.writeGhShim(makeClosedReview());
+		expect(await readReview()).toMatchObject({ writeBlock: "closed" });
+
+		await harness.writeFailingGhShim();
+		expect(await readReview()).toMatchObject({ writeBlock: "offline" });
 	});
 });

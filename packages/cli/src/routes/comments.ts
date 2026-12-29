@@ -1,9 +1,4 @@
-import {
-	COMMENT_AUTHOR_TYPE,
-	CommentBodySchema,
-	CreateCommentThreadBodySchema,
-	ResolveThreadBodySchema,
-} from "@stagereview/types/comments";
+import { CommentBodySchema, ResolveThreadBodySchema } from "@stagereview/types/comments";
 import { eq } from "drizzle-orm";
 import type { StageDb } from "../db/client.js";
 import { chapterRun, comment, commentThread } from "../db/schema/index.js";
@@ -20,6 +15,8 @@ import { parseJsonBody, writeJson } from "./json.js";
 import { enforceSameOrigin } from "./pull-request-shared.js";
 
 const THREAD_PROMOTION_IN_PROGRESS = "This comment thread is being added to the review.";
+const LOCAL_COMMENTS_DISABLED =
+	"Local-only comments are turned off. Comment on the GitHub PR instead.";
 
 export function commentRoutes(db: StageDb): Route[] {
 	const store = new LocalCommentThreadStore(db);
@@ -39,51 +36,19 @@ export function commentRoutes(db: StageDb): Route[] {
 				writeJson(res, 200, store.listByScope(scopeKey).map(toThreadDto));
 			},
 		},
-		{
-			method: "POST",
-			pattern: "/api/runs/:runId/comment-threads",
-			handler: async (req, res, params) => {
-				if (!enforceSameOrigin(req, res)) return;
-				const scopeKey = resolveRunScopeKey(db, params.runId);
-				if (scopeKey === null) {
-					writeJson(res, 404, { error: `Run ${params.runId} not found` });
-					return;
-				}
-				const body = await parseJsonBody(req, res, CreateCommentThreadBodySchema);
-				if (!body) return;
-				writeJson(res, 201, toThreadDto(store.create(scopeKey, body, COMMENT_AUTHOR_TYPE.USER)));
-			},
-		},
-		{
-			method: "POST",
-			pattern: "/api/comment-threads/:threadId/replies",
-			handler: async (req, res, params) => {
-				if (!enforceSameOrigin(req, res)) return;
-				const threadId = params.threadId;
-				if (!threadId) {
-					writeJson(res, 400, { error: "Missing threadId" });
-					return;
-				}
-				const body = await parseJsonBody(req, res, CommentBodySchema);
-				if (!body) return;
-				if (isLocalThreadPromotionInFlight(threadId)) {
-					writeJson(res, 409, { error: THREAD_PROMOTION_IN_PROGRESS });
-					return;
-				}
-
-				await reviewActions.run({ kind: REVIEW_ACTION_SCOPE.LOCAL_THREAD, threadId }, async () => {
-					if (!store.exists(threadId)) {
-						writeJson(res, 404, { error: `Thread ${threadId} not found` });
-						return;
-					}
-					writeJson(
-						res,
-						201,
-						toCommentDto(store.reply(threadId, body.body, COMMENT_AUTHOR_TYPE.USER)),
-					);
-				});
-			},
-		},
+		// A comment that only exists on this machine never reaches the PR author, so
+		// the browser can't create one. Existing local threads can still be read,
+		// edited, resolved, promoted to the PR and deleted.
+		...["/api/runs/:runId/comment-threads", "/api/comment-threads/:threadId/replies"].map(
+			(pattern): Route => ({
+				method: "POST",
+				pattern,
+				handler: (req, res) => {
+					if (!enforceSameOrigin(req, res)) return;
+					writeJson(res, 403, { error: LOCAL_COMMENTS_DISABLED });
+				},
+			}),
+		),
 		{
 			// Resolve/reopen a local thread. GitHub threads resolve via the separate
 			// review-resolve route, so this stays unscoped — it only touches local rows.

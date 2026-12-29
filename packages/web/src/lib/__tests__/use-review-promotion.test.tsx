@@ -92,6 +92,8 @@ const review = (promoted: boolean): ReviewResponse => ({
 	pendingReviewBody: "",
 	isOwnPullRequest: false,
 	canWriteToGitHub: true,
+	writeBlock: null,
+	drift: null,
 });
 
 afterEach(() => vi.unstubAllGlobals());

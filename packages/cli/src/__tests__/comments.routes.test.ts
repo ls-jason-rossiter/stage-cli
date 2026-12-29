@@ -30,7 +30,7 @@ describe("comment threads API — reads and updates", () => {
 	it("rejects a cross-origin read of local comment bodies", async () => {
 		const runId = harness.seedRun();
 		const port = await harness.start();
-		await harness.createThread(port, runId);
+		harness.createThread(runId);
 
 		const response = await harness.request(
 			port,
@@ -46,9 +46,7 @@ describe("comment threads API — reads and updates", () => {
 
 	it("creates a thread with its root comment and anchor", async () => {
 		const runId = harness.seedRun();
-		const port = await harness.start();
-
-		const thread = await harness.createThread(port, runId, { body: "First!" });
+		const thread = harness.createThread(runId, { body: "First!" });
 		expect(thread).toMatchObject({
 			filePath: "src/foo.ts",
 			side: "additions",
@@ -73,11 +71,9 @@ describe("comment threads API — reads and updates", () => {
 			[],
 		);
 
-		const thread = await harness.createThread(port, runId);
-		const reply = await harness.request(port, "POST", `/api/comment-threads/${thread.id}/replies`, {
-			body: "A reply",
-		});
-		expect(reply.body).toMatchObject({ authorType: "user" });
+		const thread = harness.createThread(runId);
+		const reply = harness.reply(thread.id, "A reply");
+		expect(reply).toMatchObject({ authorType: "user" });
 
 		const response = await harness.request(port, "GET", `/api/runs/${runId}/comment-threads`);
 		const threads = response.body as CommentThread[];
@@ -91,7 +87,7 @@ describe("comment threads API — reads and updates", () => {
 	it("toggles a thread's resolved state", async () => {
 		const runId = harness.seedRun();
 		const port = await harness.start();
-		const thread = await harness.createThread(port, runId);
+		const thread = harness.createThread(runId);
 
 		const resolved = await harness.request(port, "PATCH", `/api/comment-threads/${thread.id}`, {
 			resolved: true,
@@ -107,7 +103,7 @@ describe("comment threads API — reads and updates", () => {
 	it("edits a comment body", async () => {
 		const runId = harness.seedRun();
 		const port = await harness.start();
-		const thread = await harness.createThread(port, runId);
+		const thread = harness.createThread(runId);
 
 		const response = await harness.request(
 			port,

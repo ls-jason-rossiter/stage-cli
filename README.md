@@ -97,9 +97,12 @@ Examples:
 /stage-chapters --pr https://github.com/owner/repo/pull/123
 ```
 
-### Let your agent act on your comments
+### Let your agent act on local comments
 
-Leave comments on the diff in the Stage UI, then hand them to your coding agent:
+In this fork, comments made in the Stage UI always go to the GitHub PR. When that isn't possible
+(no PR, uncommitted changes, or the PR has moved past the reviewed commit), commenting is turned off
+and the UI says why. Local threads made earlier, or by an agent with `stagereview comments create`,
+can still be handed to your coding agent:
 
 ```
 /stage-resolve
@@ -128,6 +131,9 @@ request without checking out its branch. Stage loads the PR's changes and expose
 timeline, comments, labels, viewed-file state, merge status, and stacked-PR navigation when
 available. GitHub actions such as submitting comments, marking files viewed, and merging remain
 subject to your GitHub permissions.
+
+The header shows the commit the review was made against. If the PR gains commits afterwards, a banner
+says how many and links to what changed.
 
 ### Additional instructions
 

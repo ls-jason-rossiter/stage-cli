@@ -188,6 +188,39 @@ export const PendingReviewCommentSchema = z.object({
 });
 export type PendingReviewComment = z.infer<typeof PendingReviewCommentSchema>;
 
+export const REVIEW_WRITE_BLOCK = {
+	NO_PULL_REQUEST: "no-pull-request",
+	OFFLINE: "offline",
+	UNCOMMITTED: "uncommitted",
+	HEAD_MOVED: "head-moved",
+	BASE_MOVED: "base-moved",
+	CLOSED: "closed",
+} as const;
+export type ReviewWriteBlock = (typeof REVIEW_WRITE_BLOCK)[keyof typeof REVIEW_WRITE_BLOCK];
+
+/** How the PR's head relates to the reviewed commit, from GitHub's compare API. */
+export const DRIFT_RELATION = {
+	/** The PR only gained commits. */
+	AHEAD: "ahead",
+	/** The reviewed commit is ahead of the PR (it hasn't been pushed there). */
+	BEHIND: "behind",
+	/** History was rewritten, e.g. by a rebase. */
+	DIVERGED: "diverged",
+	/** GitHub couldn't compare them, e.g. the reviewed commit was never pushed. */
+	UNKNOWN: "unknown",
+} as const;
+export type DriftRelation = (typeof DRIFT_RELATION)[keyof typeof DRIFT_RELATION];
+
+export const ReviewDriftSchema = z.object({
+	prNumber: z.number().int().positive(),
+	reviewedSha: z.string(),
+	headSha: z.string(),
+	relation: z.enum(DRIFT_RELATION),
+	newCommits: z.number().int().nonnegative(),
+	compareUrl: z.string(),
+});
+export type ReviewDrift = z.infer<typeof ReviewDriftSchema>;
+
 export const ReviewResponseSchema = z.object({
 	github: z.enum(GITHUB_REVIEW_STATUS),
 	threads: z.array(ReviewThreadSchema),
@@ -200,6 +233,10 @@ export const ReviewResponseSchema = z.object({
 	isOwnPullRequest: z.boolean(),
 	// Whether GitHub review writes are allowed: the PR is open and its diff matches this run.
 	canWriteToGitHub: z.boolean(),
+	// Why GitHub writes are off; null exactly when `canWriteToGitHub` is true.
+	writeBlock: z.enum(REVIEW_WRITE_BLOCK).nullable(),
+	// Set when the PR's head is no longer the commit this run reviewed.
+	drift: ReviewDriftSchema.nullable(),
 });
 export type ReviewResponse = z.infer<typeof ReviewResponseSchema>;
 

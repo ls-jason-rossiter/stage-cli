@@ -1,3 +1,4 @@
+import type { ChapterRun } from "@stagereview/types/chapters";
 import {
 	type DeploymentLink,
 	type GitHubPullRequest,
@@ -15,6 +16,7 @@ import { Labels } from "@/components/pull-request/labels";
 import { MergeStatus } from "@/components/pull-request/merge-status";
 import { PullRequestStackNav } from "@/components/pull-request/pull-request-stack-nav";
 import { PullRequestStatus } from "@/components/pull-request/pull-request-status";
+import { ReviewedCommit } from "@/components/pull-request/reviewed-commit";
 import { Reviewers } from "@/components/pull-request/reviewers";
 import { DeploymentLinkList } from "@/components/shared/deployment-link-list";
 import { ShortcutTooltip } from "@/components/shared/shortcut-tooltip";
@@ -70,9 +72,10 @@ function HeaderDeploymentPopover({ deploymentLinks }: { deploymentLinks: Deploym
 export interface PullRequestHeaderProps {
 	pullRequest: GitHubPullRequest;
 	mergeInfo?: MergeStatusInfo;
+	run?: ChapterRun;
 }
 
-export function PullRequestHeader({ pullRequest, mergeInfo }: PullRequestHeaderProps) {
+export function PullRequestHeader({ pullRequest, mergeInfo, run }: PullRequestHeaderProps) {
 	const { runId, owner, repo } = usePullRequestContext();
 	const inMergeQueue = mergeInfo?.isInMergeQueue;
 	const mergeQueuePosition = mergeInfo?.entry?.position;
@@ -328,6 +331,7 @@ export function PullRequestHeader({ pullRequest, mergeInfo }: PullRequestHeaderP
 						</TooltipTrigger>
 						<TooltipContent>Copy base branch name</TooltipContent>
 					</Tooltip>
+					{run && <ReviewedCommit run={run} />}
 					{isOpenOrDraft && (
 						<>
 							<span className="mx-0.5 hidden h-3 w-px shrink-0 bg-border @xl:inline" />

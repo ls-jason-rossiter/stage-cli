@@ -69,6 +69,12 @@ export type Chapter = z.infer<typeof ChapterSchema>;
 export const ChapterRunSchema = z.object({
 	id: z.string(),
 	repoName: z.string(),
+	headSha: z.string(),
+	/** The reviewed commit on GitHub, or null for non-GitHub remotes. */
+	commitUrl: z.string().nullable(),
+	/** The run also covers uncommitted changes on top of `headSha`. */
+	includesUncommitted: z.boolean(),
+	generatedAt: z.string(),
 });
 export type ChapterRun = z.infer<typeof ChapterRunSchema>;
 

@@ -150,7 +150,7 @@ export function ReviewThreadView({ model }: { model: ReviewThreadViewModel }) {
 	const [error, setError] = useState<string | null>(null);
 
 	const activeEditingId = activeEditingCommentId(thread.comments, editingId, canWriteToGitHub);
-	const canReply = !isGitHub || canReplyToGitHubThread(thread, canWriteToGitHub);
+	const canReply = canReplyToGitHubThread(thread, canWriteToGitHub);
 	const activeIsReplying = isReplying && canReply;
 	useEffect(() => {
 		if (editingId !== null && activeEditingId === null) {
@@ -194,19 +194,16 @@ export function ReviewThreadView({ model }: { model: ReviewThreadViewModel }) {
 	}
 
 	async function submitReply(body: string, startReview: boolean) {
+		if (thread.source !== THREAD_SOURCE.GITHUB) return;
 		setError(null);
 		try {
-			if (thread.source === THREAD_SOURCE.GITHUB) {
-				// Published threads may choose pending vs immediate; draft-only threads
-				// always pass true because CommentForm has no destination toggle.
-				await review.replyGitHub({
-					threadNodeId: thread.threadNodeId,
-					body,
-					pending: startReview,
-				});
-			} else {
-				await review.replyLocal({ threadId: thread.id, body });
-			}
+			// Published threads may choose pending vs immediate; draft-only threads
+			// always pass true because CommentForm has no destination toggle.
+			await review.replyGitHub({
+				threadNodeId: thread.threadNodeId,
+				body,
+				pending: startReview,
+			});
 			setIsReplying(false);
 		} catch (err) {
 			setError(errorMessage(err, "Failed to add reply"));
@@ -311,7 +308,7 @@ export function ReviewThreadView({ model }: { model: ReviewThreadViewModel }) {
 									<TooltipContent>Add to GitHub review (pending)</TooltipContent>
 								</Tooltip>
 							)}
-						{idle && (!isGitHub || githubAvailable) && canReply && (
+						{idle && githubAvailable && canReply && (
 							<Tooltip>
 								<TooltipTrigger asChild>
 									<Button
@@ -389,7 +386,6 @@ export function ReviewThreadView({ model }: { model: ReviewThreadViewModel }) {
 
 					{activeIsReplying && (
 						<ReplyCommentForm
-							isGitHub={isGitHub}
 							publishesImmediately={publishesImmediately}
 							hasPendingReview={review.hasPendingReview}
 							canWriteToGitHub={canWriteToGitHub}
@@ -415,7 +411,6 @@ export function ReviewThreadView({ model }: { model: ReviewThreadViewModel }) {
 }
 
 function ReplyCommentForm({
-	isGitHub,
 	publishesImmediately,
 	hasPendingReview,
 	canWriteToGitHub,
@@ -423,7 +418,6 @@ function ReplyCommentForm({
 	onSubmit,
 	onCancel,
 }: {
-	isGitHub: boolean;
 	publishesImmediately: boolean;
 	hasPendingReview: boolean;
 	canWriteToGitHub: boolean;
@@ -433,26 +427,23 @@ function ReplyCommentForm({
 }) {
 	const { setStartReview, startReview } = useCommentPreferences();
 	const hasUsablePendingReview = hasPendingReview && canWriteToGitHub;
-	const showStartReview = isGitHub && publishesImmediately && !hasPendingReview && canWriteToGitHub;
+	const showStartReview = publishesImmediately && !hasPendingReview && canWriteToGitHub;
 	const pending =
-		isGitHub &&
-		(!publishesImmediately || hasUsablePendingReview || (showStartReview && startReview));
+		!publishesImmediately || hasUsablePendingReview || (showStartReview && startReview);
 	return (
 		<CommentForm
 			label="Reply"
 			placeholder="Write a reply…"
 			error={error}
 			controls={
-				!isGitHub
-					? { local: { checked: true, disabled: true } }
-					: showStartReview
-						? {
-								startReview: {
-									checked: startReview,
-									onCheckedChange: setStartReview,
-								},
-							}
-						: undefined
+				showStartReview
+					? {
+							startReview: {
+								checked: startReview,
+								onCheckedChange: setStartReview,
+							},
+						}
+					: undefined
 			}
 			onSubmit={(body) => onSubmit(body, pending)}
 			onCancel={onCancel}
