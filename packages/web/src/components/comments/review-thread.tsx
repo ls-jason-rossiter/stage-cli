@@ -11,6 +11,7 @@ import {
 	Circle,
 	CircleCheck,
 	GitPullRequestArrow,
+	Loader2,
 	MessageSquare,
 	User,
 } from "lucide-react";
@@ -145,6 +146,7 @@ export function ReviewThreadView({ model }: { model: ReviewThreadViewModel }) {
 
 	const [isOpen, setIsOpen] = useState(!thread.isResolved);
 	const [isReplying, setIsReplying] = useState(false);
+	const [isResolving, setIsResolving] = useState(false);
 	const [editingId, setEditingId] = useState<string | null>(null);
 	const [deleteTarget, setDeleteTarget] = useState<ReviewComment | null>(null);
 	const [error, setError] = useState<string | null>(null);
@@ -176,6 +178,7 @@ export function ReviewThreadView({ model }: { model: ReviewThreadViewModel }) {
 		const wasOpen = isOpen;
 		const hasActiveForm = activeIsReplying || activeEditingId !== null || deleteTarget !== null;
 		if (!next || !hasActiveForm) setIsOpen(!next);
+		setIsResolving(true);
 		try {
 			if (thread.source === THREAD_SOURCE.GITHUB) {
 				await review.resolveGitHub({ threadNodeId: thread.threadNodeId, resolved: next });
@@ -185,6 +188,8 @@ export function ReviewThreadView({ model }: { model: ReviewThreadViewModel }) {
 		} catch (err) {
 			setIsOpen(wasOpen);
 			toastError(err, "Failed to update resolved state");
+		} finally {
+			setIsResolving(false);
 		}
 	}
 
@@ -283,6 +288,7 @@ export function ReviewThreadView({ model }: { model: ReviewThreadViewModel }) {
 					<div className="flex shrink-0 items-center gap-0.5">
 						<ResolveButton
 							isResolved={thread.isResolved}
+							isPending={isResolving}
 							onToggle={handleResolveToggle}
 							disabled={!canToggleThreadResolution(thread, canWriteToGitHub)}
 						/>
@@ -453,10 +459,12 @@ function ReplyCommentForm({
 
 function ResolveButton({
 	isResolved,
+	isPending,
 	onToggle,
 	disabled,
 }: {
 	isResolved: boolean;
+	isPending: boolean;
 	onToggle: () => void;
 	disabled: boolean;
 }) {
@@ -466,11 +474,14 @@ function ResolveButton({
 				<button
 					type="button"
 					onClick={onToggle}
-					disabled={disabled}
+					disabled={disabled || isPending}
+					aria-busy={isPending}
 					aria-label={isResolved ? "Reopen conversation" : "Mark as resolved"}
 					className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
 				>
-					{isResolved ? (
+					{isPending ? (
+						<Loader2 className="size-3.5 animate-spin" />
+					) : isResolved ? (
 						<CircleCheck className="size-3.5 text-green-600 dark:text-green-500" />
 					) : (
 						<Circle className="size-3.5" />
