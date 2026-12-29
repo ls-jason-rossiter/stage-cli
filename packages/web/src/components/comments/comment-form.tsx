@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { toast } from "@/components/ui/sonner";
 import { CommentMarkdownEditor } from "./comment-markdown-editor";
 
 interface CheckboxControl {
@@ -10,7 +11,6 @@ interface CheckboxControl {
 }
 
 interface CommentFormControls {
-	local?: CheckboxControl;
 	startReview?: CheckboxControl;
 }
 
@@ -28,6 +28,8 @@ interface CommentFormProps {
 	autoFocus?: boolean;
 	/** Compact destination/review choices shown in the editor footer. */
 	controls?: CommentFormControls;
+	/** Why the comment can't be sent right now. Keeps the text but blocks submitting. */
+	blockedReason?: string | null;
 	/** Enables suggested changes for a new line-anchored GitHub comment. */
 	allowsSuggestedChanges?: boolean;
 }
@@ -42,11 +44,11 @@ export function CommentForm({
 	onBodyChange,
 	autoFocus = true,
 	controls,
+	blockedReason = null,
 	allowsSuggestedChanges = false,
 }: CommentFormProps) {
 	const [body, setBody] = useState(initialBody ?? "");
 	const [isSubmitting, setIsSubmitting] = useState(false);
-	const localId = useId();
 	const startReviewId = useId();
 	const textareaRef = useRef<HTMLTextAreaElement>(null);
 	const submittingRef = useRef(false);
@@ -61,9 +63,31 @@ export function CommentForm({
 		textarea.selectionEnd = textarea.value.length;
 	}, [autoFocus]);
 
+	// Losing GitHub access mid-edit (e.g. the PR gained a commit) unmounts reply and
+	// edit forms from above, so hand the text back rather than dropping it.
+	const persistsDraft = onBodyChange !== undefined;
+	const unsentRef = useRef<string | null>(null);
+	unsentRef.current =
+		persistsDraft || !hasContent || body === (initialBody ?? "") ? null : body.trim();
+	const cancelledRef = useRef(false);
+	const mountedRef = useRef(true);
+	useEffect(() => {
+		mountedRef.current = true;
+		return () => {
+			mountedRef.current = false;
+			if (cancelledRef.current || submittingRef.current || unsentRef.current === null) return;
+			offerUnsentText(unsentRef.current);
+		};
+	}, []);
+
+	function cancel() {
+		cancelledRef.current = true;
+		onCancel();
+	}
+
 	async function runSubmit() {
 		const trimmed = body.trim();
-		if (!trimmed || submittingRef.current) return;
+		if (!trimmed || submittingRef.current || blockedReason !== null) return;
 		submittingRef.current = true;
 		setIsSubmitting(true);
 		try {
@@ -71,6 +95,7 @@ export function CommentForm({
 			setBody("");
 		} catch {
 			// The caller surfaces the error; preserve the body so the user can retry.
+			if (!mountedRef.current && !persistsDraft) offerUnsentText(trimmed);
 		} finally {
 			submittingRef.current = false;
 			setIsSubmitting(false);
@@ -84,7 +109,7 @@ export function CommentForm({
 		}
 		if (e.key === "Escape") {
 			e.preventDefault();
-			onCancel();
+			cancel();
 		}
 	}
 
@@ -105,19 +130,16 @@ export function CommentForm({
 				className="rounded-xl border border-border bg-card transition-shadow has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-ring/20"
 				textareaClassName="max-h-[12rem] overflow-y-auto"
 				previewClassName="max-h-[12rem] overflow-y-auto"
-				showSuggestion={allowsSuggestedChanges && controls?.local?.checked !== true}
+				showSuggestion={allowsSuggestedChanges}
 			>
 				{error && <p className="mt-2 text-destructive text-xs">{error}</p>}
+				{blockedReason && (
+					<p className="mt-2 text-amber-700 text-xs dark:text-amber-400">
+						{blockedReason} Your text is still here to copy.
+					</p>
+				)}
 				<div className="mt-2 flex items-center justify-between gap-2">
 					<div className="flex items-center gap-3">
-						{controls?.local && (
-							<FormCheckbox
-								id={localId}
-								label="Local"
-								control={controls.local}
-								disabled={isSubmitting}
-							/>
-						)}
 						{controls?.startReview && (
 							<FormCheckbox
 								id={startReviewId}
@@ -128,14 +150,14 @@ export function CommentForm({
 						)}
 					</div>
 					<div className="flex items-center gap-2">
-						<Button variant="ghost" size="sm" onClick={onCancel} disabled={isSubmitting}>
+						<Button variant="ghost" size="sm" onClick={cancel} disabled={isSubmitting}>
 							Cancel
 						</Button>
 						<Button
 							size="sm"
 							variant={hasContent ? "default" : "secondary"}
 							onClick={() => void runSubmit()}
-							disabled={!hasContent || isSubmitting}
+							disabled={!hasContent || isSubmitting || blockedReason !== null}
 						>
 							{isSubmitting ? "Submitting…" : label}
 						</Button>
@@ -144,6 +166,20 @@ export function CommentForm({
 			</CommentMarkdownEditor>
 		</div>
 	);
+}
+
+function offerUnsentText(text: string) {
+	toast.warning("Your comment wasn't sent", {
+		description: text.length > 120 ? `${text.slice(0, 120)}…` : text,
+		duration: Number.POSITIVE_INFINITY,
+		closeButton: true,
+		action: {
+			label: "Copy text",
+			onClick: () => {
+				void navigator.clipboard.writeText(text).catch(() => offerUnsentText(text));
+			},
+		},
+	});
 }
 
 function FormCheckbox({

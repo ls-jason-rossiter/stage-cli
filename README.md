@@ -97,9 +97,12 @@ Examples:
 /stage-chapters --pr https://github.com/owner/repo/pull/123
 ```
 
-### Let your agent act on your comments
+### Let your agent act on local comments
 
-Leave comments on the diff in the Stage UI, then hand them to your coding agent:
+In this fork, comments made in the Stage UI always go to the GitHub PR. When that isn't possible
+(no PR, uncommitted changes, or the PR has moved past the reviewed commit), commenting is turned off
+and the UI says why. Local threads made earlier, or by an agent with `stagereview comments create`,
+can still be handed to your coding agent:
 
 ```
 /stage-resolve
@@ -128,6 +131,25 @@ request without checking out its branch. Stage loads the PR's changes and expose
 timeline, comments, labels, viewed-file state, merge status, and stacked-PR navigation when
 available. GitHub actions such as submitting comments, marking files viewed, and merging remain
 subject to your GitHub permissions.
+
+The header shows the commit the review was made against. If the PR gains commits afterwards, a banner
+says how many and links to what changed.
+
+Comments whose line has since changed appear in an "Outdated comments" section at the top of the
+chapter showing their file, with the code they were made on.
+
+Viewed files keep syncing with GitHub while a review is behind, except files the PR has changed
+since. Those are saved in the review only, and Stage says so.
+
+### Update a review after new commits
+
+```
+/stage-refresh 123
+```
+
+The agent keeps the chapters that still apply and rewrites only the ones the new commits affect,
+which are labelled "Updated" or "New". If more than 10% of the diff's changed lines differ, it asks
+whether you want a refresh or a full redo. Needs Node 22.13 or later.
 
 ### Additional instructions
 

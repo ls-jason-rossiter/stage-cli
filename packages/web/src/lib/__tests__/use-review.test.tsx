@@ -43,6 +43,8 @@ const AVAILABLE_REVIEW: ReviewResponse = {
 	pendingReviewBody: "",
 	isOwnPullRequest: false,
 	canWriteToGitHub: true,
+	writeBlock: null,
+	drift: null,
 };
 
 const LOCAL_REVIEW_THREAD: ReviewThread = {
@@ -101,17 +103,17 @@ afterEach(() => {
 
 describe("useReview", () => {
 	it("refetches the merged review after a local mutation", async () => {
-		let created = false;
+		let edited = false;
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 				const url = typeof input === "string" ? input : input.toString();
 				const method = init?.method ?? "GET";
 				if (url.endsWith("/review") && method === "GET") {
-					return jsonResponse(created ? AVAILABLE_REVIEW_WITH_LOCAL : AVAILABLE_REVIEW);
+					return jsonResponse(edited ? AVAILABLE_REVIEW_WITH_LOCAL : AVAILABLE_REVIEW);
 				}
-				if (url.endsWith("/comment-threads") && method === "POST") {
-					created = true;
+				if (url.endsWith("/comments/LOCAL_COMMENT") && method === "PATCH") {
+					edited = true;
 					return jsonResponse(LOCAL_THREAD);
 				}
 				return new Response("not found", { status: 404 });
@@ -123,13 +125,7 @@ describe("useReview", () => {
 		expect(result.current.threads.map((thread) => thread.id)).toEqual(["THREAD_github"]);
 
 		await act(async () => {
-			await result.current.createLocalThread({
-				filePath: "src/local.ts",
-				side: "additions",
-				startLine: 3,
-				endLine: 3,
-				body: "Local comment",
-			});
+			await result.current.editLocalComment({ commentId: "LOCAL_COMMENT", body: "Edited" });
 		});
 
 		await waitFor(() =>
@@ -146,7 +142,7 @@ describe("useReview", () => {
 			vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 				const url = typeof input === "string" ? input : input.toString();
 				if (url.endsWith("/review")) return jsonResponse(AVAILABLE_REVIEW);
-				if ((init?.method ?? "GET") === "POST") return jsonResponse(LOCAL_THREAD);
+				if ((init?.method ?? "GET") === "PATCH") return jsonResponse(LOCAL_THREAD);
 				return new Response("offline", { status: 500 });
 			}),
 		);
@@ -155,13 +151,7 @@ describe("useReview", () => {
 		await waitFor(() => expect(result.current.github).toBe("available"));
 
 		await expect(
-			result.current.createLocalThread({
-				filePath: "src/local.ts",
-				side: "additions",
-				startLine: 3,
-				endLine: 3,
-				body: "Local comment",
-			}),
-		).resolves.toBeDefined();
+			result.current.editLocalComment({ commentId: "LOCAL_COMMENT", body: "Edited" }),
+		).resolves.toBeUndefined();
 	});
 });

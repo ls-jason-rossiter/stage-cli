@@ -18,12 +18,10 @@ describe("comment threads API — lifecycle and scope", () => {
 	it("keeps a thread until its final comment is deleted", async () => {
 		const runId = harness.seedRun();
 		const port = await harness.start();
-		const thread = await harness.createThread(port, runId);
-		const reply = await harness.request(port, "POST", `/api/comment-threads/${thread.id}/replies`, {
-			body: "Reply",
-		});
+		const thread = harness.createThread(runId);
+		const reply = harness.reply(thread.id, "Reply");
 
-		await harness.request(port, "DELETE", `/api/comments/${(reply.body as { id: string }).id}`);
+		await harness.request(port, "DELETE", `/api/comments/${reply.id}`);
 		const afterReply = await harness.request(port, "GET", `/api/runs/${runId}/comment-threads`);
 		expect(afterReply.body as CommentThread[]).toHaveLength(1);
 
@@ -35,10 +33,8 @@ describe("comment threads API — lifecycle and scope", () => {
 	it("deletes a thread and its comments idempotently", async () => {
 		const runId = harness.seedRun();
 		const port = await harness.start();
-		const thread = await harness.createThread(port, runId);
-		await harness.request(port, "POST", `/api/comment-threads/${thread.id}/replies`, {
-			body: "Reply",
-		});
+		const thread = harness.createThread(runId);
+		harness.reply(thread.id, "Reply");
 
 		expect(
 			(await harness.request(port, "DELETE", `/api/comment-threads/${thread.id}`)).status,
@@ -53,7 +49,7 @@ describe("comment threads API — lifecycle and scope", () => {
 	it("preserves threads across imports of the same diff scope", async () => {
 		const firstRunId = harness.seedRun();
 		const port = await harness.start();
-		await harness.createThread(port, firstRunId, { body: "Survives regeneration" });
+		harness.createThread(firstRunId, { body: "Survives regeneration" });
 
 		const secondRunId = harness.seedRun();
 		expect(secondRunId).not.toBe(firstRunId);
@@ -81,7 +77,7 @@ describe("comment threads API — lifecycle and scope", () => {
 			},
 		});
 		const port = await harness.start();
-		await harness.createThread(port, firstRunId);
+		harness.createThread(firstRunId);
 
 		const response = await harness.request(port, "GET", `/api/runs/${secondRunId}/comment-threads`);
 		expect(response.body as CommentThread[]).toHaveLength(0);
@@ -93,42 +89,25 @@ describe("comment threads API — lifecycle and scope", () => {
 		expect(
 			(await harness.request(port, "GET", `/api/runs/${unknown}/comment-threads`)).status,
 		).toBe(404);
-		expect(
-			(
-				await harness.request(
-					port,
-					"POST",
-					`/api/runs/${unknown}/comment-threads`,
-					harness.makeThreadBody(),
-				)
-			).status,
-		).toBe(404);
 	});
 
-	it("returns 404 when replying to an unknown thread", async () => {
-		const port = await harness.start();
-		const response = await harness.request(port, "POST", "/api/comment-threads/nope/replies", {
-			body: "hi",
-		});
-		expect(response.status).toBe(404);
-	});
-
-	it("rejects empty bodies and inverted line ranges", async () => {
+	it("refuses new local threads and replies, storing nothing", async () => {
 		const runId = harness.seedRun();
 		const port = await harness.start();
-		const path = `/api/runs/${runId}/comment-threads`;
+		const thread = harness.createThread(runId);
 
-		const emptyBody = await harness.request(port, "POST", path, {
-			...harness.makeThreadBody(),
-			body: "",
+		const created = await harness.request(
+			port,
+			"POST",
+			`/api/runs/${runId}/comment-threads`,
+			harness.makeThreadBody(),
+		);
+		const reply = await harness.request(port, "POST", `/api/comment-threads/${thread.id}/replies`, {
+			body: "hi",
 		});
-		expect(emptyBody.status).toBe(400);
 
-		const inverted = await harness.request(port, "POST", path, {
-			...harness.makeThreadBody(),
-			startLine: 10,
-			endLine: 5,
-		});
-		expect(inverted.status).toBe(400);
+		expect(created.status).toBe(403);
+		expect(reply.status).toBe(403);
+		expect(harness.db.select().from(comment).all()).toHaveLength(1);
 	});
 });

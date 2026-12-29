@@ -7,9 +7,12 @@ import {
 	type LocalReviewComment as LocalReviewCommentDto,
 	type LocalReviewThread as LocalReviewThreadDto,
 	REVIEW_EVENT,
+	REVIEW_WRITE_BLOCK,
+	type ReviewDrift,
 	type ReviewEvent,
 	type ReviewResponse,
 	type ReviewThread as ReviewThreadDto,
+	type ReviewWriteBlock,
 	SUBJECT_TYPE,
 	THREAD_SOURCE,
 } from "@stagereview/types/review";
@@ -21,6 +24,7 @@ import {
 	commentInsertionOrder,
 	commentThread,
 } from "../db/schema/index.js";
+import { compareCommits } from "../github/compare.js";
 import {
 	type GitHubRepo,
 	getPullRequestOrThrow,
@@ -101,8 +105,28 @@ function assertGitHubWritable(run: ChapterRunRow, review: GitHubReview): void {
 	throw new ReviewError(reason, 409);
 }
 
-function canWriteToGitHub(run: ChapterRunRow, review: GitHubReview): boolean {
-	return review.state === "OPEN" && runMatchesPrDiff(run, review);
+/** Why this run can't write to the PR, or null when it can. Mirrors `assertGitHubWritable`. */
+function writeBlockFor(run: ChapterRunRow, review: GitHubReview): ReviewWriteBlock | null {
+	if (run.scopeKind !== SCOPE_KIND.COMMITTED) return REVIEW_WRITE_BLOCK.UNCOMMITTED;
+	if (run.headSha !== review.headRefOid) return REVIEW_WRITE_BLOCK.HEAD_MOVED;
+	if (run.mergeBaseSha !== review.mergeBaseOid) return REVIEW_WRITE_BLOCK.BASE_MOVED;
+	return review.state === "OPEN" ? null : REVIEW_WRITE_BLOCK.CLOSED;
+}
+
+async function loadDrift(
+	run: ChapterRunRow,
+	repo: GitHubRepo,
+	prNumber: number,
+	review: GitHubReview,
+): Promise<ReviewDrift> {
+	const comparison = await compareCommits(run.repoRoot, repo, run.headSha, review.headRefOid);
+	return {
+		...comparison,
+		prNumber,
+		reviewedSha: run.headSha,
+		headSha: review.headRefOid,
+		compareUrl: `https://github.com/${repo.owner}/${repo.repo}/compare/${run.headSha}...${review.headRefOid}`,
+	};
 }
 
 function requireReviewThread(
@@ -218,6 +242,7 @@ function toGitHubOutdatedThreadDto(
 		endLine: null,
 		originalLine,
 		originalStartLine: t.originalStartLine,
+		diffHunk: t.diffHunk,
 	};
 }
 
@@ -240,6 +265,18 @@ function toGitHubThreadDtos(review: GitHubReview): GitHubReviewThreadDto[] {
 }
 
 /**
+ * The PR's threads for a run that isn't its current diff. Live anchors describe
+ * code this run doesn't show, so every line thread is sent without one.
+ */
+function toUnanchoredThreadDtos(review: GitHubReview): GitHubReviewThreadDto[] {
+	return review.allThreads.flatMap((t) => {
+		if (t.subjectType === SUBJECT_TYPE.FILE) return [toGitHubFileThreadDto(t)];
+		const originalLine = t.originalLine ?? t.line;
+		return originalLine === null ? [] : [toGitHubOutdatedThreadDto(t, originalLine)];
+	});
+}
+
+/**
  * The run's full review: local threads from the DB merged with the PR's live
  * GitHub threads (pending + submitted). GitHub failures degrade to `offline`
  * (local comments still render) rather than throwing — the read backs passive
@@ -254,6 +291,8 @@ export async function getReviewForRun(db: StageDb, run: ChapterRunRow): Promise<
 		pendingReviewBody: "",
 		isOwnPullRequest: false,
 		canWriteToGitHub: false,
+		writeBlock: REVIEW_WRITE_BLOCK.NO_PULL_REQUEST,
+		drift: null,
 	};
 
 	const repo = parseGitHubRepo(run.originUrl);
@@ -263,8 +302,8 @@ export async function getReviewForRun(db: StageDb, run: ChapterRunRow): Promise<
 	const hasPinnedPullRequest = run.prNumber !== null || run.headRef !== null;
 
 	let review: GitHubReview;
+	let prNumber = run.prNumber;
 	try {
-		let prNumber = run.prNumber;
 		if (prNumber === null) {
 			const pr = await getPullRequestOrThrow(
 				run.repoRoot,
@@ -278,13 +317,18 @@ export async function getReviewForRun(db: StageDb, run: ChapterRunRow): Promise<
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
 		process.stderr.write(`Failed to load GitHub review: ${message}\n`);
-		return { ...base, github: GITHUB_REVIEW_STATUS.OFFLINE };
+		return {
+			...base,
+			github: GITHUB_REVIEW_STATUS.OFFLINE,
+			writeBlock: REVIEW_WRITE_BLOCK.OFFLINE,
+		};
 	}
 
 	// The PR's live threads anchor to its head-commit diff. If this run isn't that
-	// exact diff, overlaying them would mis-anchor comments on unrelated lines, so we
-	// surface only local line threads. Keep the pending-review lifecycle visible so
+	// exact diff, overlaying them would mis-anchor comments on unrelated lines, so
+	// they're sent without a line. Keep the pending-review lifecycle visible so
 	// the viewer can inspect and discard drafts even though this run is read-only.
+	const writeBlock = writeBlockFor(run, review);
 	if (!runMatchesPrDiff(run, review)) {
 		// Legacy discovery follows the checkout's current branch, not the branch
 		// that created this historical run. A mismatch therefore cannot safely retain
@@ -294,10 +338,16 @@ export async function getReviewForRun(db: StageDb, run: ChapterRunRow): Promise<
 		return {
 			...base,
 			github: GITHUB_REVIEW_STATUS.AVAILABLE,
+			threads: [...localThreads, ...toUnanchoredThreadDtos(review)],
 			pendingComments: review.pendingComments,
 			hasPendingReview: review.pendingReviewNodeId !== null,
 			pendingReviewBody: review.pendingReviewBody,
 			isOwnPullRequest: review.viewerDidAuthor,
+			writeBlock,
+			drift:
+				writeBlock === REVIEW_WRITE_BLOCK.HEAD_MOVED
+					? await loadDrift(run, repo, prNumber, review)
+					: null,
 		};
 	}
 
@@ -309,7 +359,9 @@ export async function getReviewForRun(db: StageDb, run: ChapterRunRow): Promise<
 		hasPendingReview: review.pendingReviewNodeId !== null,
 		pendingReviewBody: review.pendingReviewBody,
 		isOwnPullRequest: review.viewerDidAuthor,
-		canWriteToGitHub: canWriteToGitHub(run, review),
+		canWriteToGitHub: writeBlock === null,
+		writeBlock,
+		drift: null,
 	};
 }
 

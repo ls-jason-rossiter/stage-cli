@@ -22,6 +22,7 @@ import {
 import { CommentForm } from "@/components/comments/comment-form";
 import { ReviewThreadView } from "@/components/comments/review-thread";
 import { MinimizedAnnotationIndicator } from "@/components/diff/minimized-annotation-indicator";
+import { toast } from "@/components/ui/sonner";
 import { useFileCommentDrafts } from "@/lib/comment-draft-store";
 import {
 	buildCommentAnnotations,
@@ -51,6 +52,7 @@ import {
 	resolveLineHeight,
 } from "@/lib/diff-typography";
 import { useReviewContext } from "@/lib/review-context";
+import { NOT_IN_DIFF_MESSAGE, writeBlockMessage } from "@/lib/review-status";
 import { useDiffSettings } from "@/lib/use-diff-settings";
 import { toSingleSideSelection, useTextSelection } from "@/lib/use-text-selection";
 import { LineHighlightOverlay } from "./hunk-highlight-overlay";
@@ -58,6 +60,8 @@ import { TextSelectionPopup } from "./text-selection-popup";
 import { useThreadHover } from "./use-thread-hover";
 
 type AppTheme = "light" | "dark";
+
+const COMMENT_BLOCKED_TOAST_ID = "comment-blocked";
 
 function detectAppTheme(): AppTheme {
 	if (typeof document === "undefined") return "light";
@@ -349,8 +353,8 @@ export function PierreDiffViewer({
 
 	// ---- Line-anchored comments ----
 	const comments = useReviewContext();
-	const { createGitHubComment, createLocalThread } = comments;
-	const { local, setLocal, setStartReview, startReview } = useCommentPreferences();
+	const { createGitHubComment, canWriteToGitHub, writeBlock } = comments;
+	const { setStartReview, startReview } = useCommentPreferences();
 	const fileThreads = useMemo(
 		() => (filePath ? (comments.threadsByFile.get(filePath) ?? []) : []),
 		[comments.threadsByFile, filePath],
@@ -426,9 +430,19 @@ export function PierreDiffViewer({
 	// same (side, endLine) adopts the new range's startLine rather than duplicating it.
 	const openDraft = useCallback(
 		(anchor: CommentDraft) => {
+			if (!canWriteToGitHub) {
+				if (writeBlock !== null) {
+					toast.warning(writeBlockMessage(writeBlock), { id: COMMENT_BLOCKED_TOAST_ID });
+				}
+				return;
+			}
+			if (!isGitHubReviewAnchor(eligibilityHunks, anchor)) {
+				toast.warning(NOT_IN_DIFF_MESSAGE, { id: COMMENT_BLOCKED_TOAST_ID });
+				return;
+			}
 			setDrafts((prev) => upsertDraft(prev, anchor));
 		},
-		[setDrafts],
+		[setDrafts, canWriteToGitHub, writeBlock, eligibilityHunks],
 	);
 
 	const closeDraft = useCallback(
@@ -440,7 +454,7 @@ export function PierreDiffViewer({
 	);
 
 	const handleCreateComment = useCallback(
-		async (draft: DraftState, body: string, isLocal: boolean, pending: boolean) => {
+		async (draft: DraftState, body: string, pending: boolean) => {
 			if (!filePath) return;
 			const setError = (error: string | null) =>
 				setDrafts((prev) =>
@@ -455,15 +469,14 @@ export function PierreDiffViewer({
 				body,
 			};
 			try {
-				if (isLocal) await createLocalThread(anchor);
-				else await createGitHubComment({ ...anchor, pending });
+				await createGitHubComment({ ...anchor, pending });
 				closeDraft(draft);
 			} catch (err) {
 				setError(err instanceof Error ? err.message : "Failed to add comment");
 				throw err; // keep the composer open with the body intact
 			}
 		},
-		[filePath, createLocalThread, createGitHubComment, closeDraft, setDrafts],
+		[filePath, createGitHubComment, closeDraft, setDrafts],
 	);
 
 	const renderAnnotation = useCallback(
@@ -492,17 +505,10 @@ export function PierreDiffViewer({
 				);
 			}
 
-			const controls =
-				draft === undefined
-					? null
-					: resolveCommentControls(
-							{ local, startReview },
-							{
-								canWriteToGitHub: comments.canWriteToGitHub,
-								hasPendingReview: comments.hasPendingReview,
-								isGitHubAnchor: isGitHubReviewAnchor(eligibilityHunks, draft),
-							},
-						);
+			const controls = resolveCommentControls(startReview, {
+				canWriteToGitHub,
+				hasPendingReview: comments.hasPendingReview,
+			});
 			return (
 				<div className="relative z-20 font-sans">
 					{inlineCommentsMinimized && threads.length > 0 && (
@@ -550,29 +556,18 @@ export function PierreDiffViewer({
 								onBodyChange={(body) =>
 									writeDraftBody(draftBodies, draft.side, draft.endLine, body)
 								}
-								controls={{
-									local: {
-										checked: controls?.local === true,
-										disabled: controls?.localDisabled,
-										onCheckedChange: setLocal,
-									},
-									...(controls?.showStartReview
+								blockedReason={writeBlock && writeBlockMessage(writeBlock)}
+								controls={
+									controls.showStartReview
 										? {
 												startReview: {
 													checked: controls.startReview,
 													onCheckedChange: setStartReview,
 												},
 											}
-										: {}),
-								}}
-								onSubmit={(body) =>
-									handleCreateComment(
-										draft,
-										body,
-										controls?.local === true,
-										controls?.startReview === true,
-									)
+										: undefined
 								}
+								onSubmit={(body) => handleCreateComment(draft, body, controls.startReview)}
 								onCancel={() => closeDraft(draft)}
 							/>
 						)}
@@ -583,12 +578,11 @@ export function PierreDiffViewer({
 		[
 			drafts,
 			draftBodies,
-			comments.canWriteToGitHub,
+			canWriteToGitHub,
+			writeBlock,
 			comments.hasPendingReview,
 			eligibilityHunks,
-			local,
 			startReview,
-			setLocal,
 			setStartReview,
 			handleCreateComment,
 			closeDraft,
@@ -675,7 +669,7 @@ export function PierreDiffViewer({
 			expansionLineCount: 20,
 			overflow: deferredWrap ? ("wrap" as const) : ("scroll" as const),
 			enableLineSelection: true,
-			enableGutterUtility: true,
+			enableGutterUtility: canWriteToGitHub,
 			onLineSelected: handleLineSelected,
 			unsafeCSS: annotationRowUnsafeCSS,
 		}),
@@ -690,6 +684,7 @@ export function PierreDiffViewer({
 			deferredWrap,
 			deferredLineNumbers,
 			deferredExpandUnchanged,
+			canWriteToGitHub,
 			handleLineSelected,
 			annotationRowUnsafeCSS,
 		],
@@ -724,13 +719,14 @@ export function PierreDiffViewer({
 
 	// Show the popup whenever text is selected — several composers can be open at once,
 	// so a text-selection comment is always available.
-	const textSelectionPopup = selectionInfo ? (
-		<TextSelectionPopup
-			selectionRect={selectionInfo.rect}
-			lineRange={selectionInfo.lineRange}
-			onComment={handleCommentFromSelection}
-		/>
-	) : null;
+	const textSelectionPopup =
+		selectionInfo && canWriteToGitHub ? (
+			<TextSelectionPopup
+				selectionRect={selectionInfo.rect}
+				lineRange={selectionInfo.lineRange}
+				onComment={handleCommentFromSelection}
+			/>
+		) : null;
 
 	// Inherited CSS custom properties Pierre reads; they cascade into its shadow
 	// root, applying typography in a single reactive place. Typed as an intersection

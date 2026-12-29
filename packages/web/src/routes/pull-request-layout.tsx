@@ -13,6 +13,8 @@ import { DiffSettingsForm } from "@/components/diff/diff-settings-form";
 import { PullRequestHeader } from "@/components/pull-request/pull-request-header";
 import { PullRequestHeaderSkeleton } from "@/components/pull-request/pull-request-header-skeleton";
 import { ReviewPanel } from "@/components/pull-request/review-panel";
+import { ReviewStatusBanner } from "@/components/pull-request/review-status-banner";
+import { ReviewedCommit } from "@/components/pull-request/reviewed-commit";
 import { SectionLabel } from "@/components/pull-request/section-label";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -382,6 +384,7 @@ export function PullRequestLayout({ runId }: { runId: string }) {
 								<PullRequestHeader
 									pullRequest={pullRequest}
 									mergeInfo={mergeStatusData?.mergeStatus ?? undefined}
+									run={data?.run}
 								/>
 							</PullRequestProvider>
 						) : (
@@ -390,73 +393,77 @@ export function PullRequestLayout({ runId }: { runId: string }) {
 								<p className="break-all font-mono text-foreground/80 text-xs">
 									{data?.run.id ?? runId}
 								</p>
+								{data && <ReviewedCommit run={data.run} />}
 							</header>
 						)}
 					</div>
-					<nav
+					<div
 						ref={navRef}
 						className={cn(
-							"z-20 flex items-center justify-between gap-4 py-2",
+							"z-20",
 							usesPageScroll
 								? "-mx-6 lg:-mx-8 sticky top-12 mb-6 bg-background px-6 lg:px-8"
 								: "mb-6 shrink-0",
 						)}
 					>
-						<div className="flex shrink-0 items-center gap-1">
-							{visibleTabs.map((tab) => (
-								<TabLink
-									key={tab.id}
-									tab={tab}
-									runId={runId}
-									isActive={tab.id === activeTab}
-									countLabel={
-										tab.id === PR_TAB.CHAPTERS
-											? chapterCountLabel
-											: tab.id === PR_TAB.ACTIVITY
-												? activityCountLabel
-												: tab.id === PR_TAB.FILES
-													? fileCountLabel
-													: undefined
-									}
-								/>
-							))}
-						</div>
-						<div className="flex shrink-0 items-center gap-3 text-sm @xl:gap-6">
-							<CollapseExpandAllButton />
-							<ReviewPanel key={runId} />
-							<Popover>
-								<Tooltip>
-									<TooltipTrigger asChild>
-										<PopoverTrigger asChild>
-											<Button
-												variant="outline"
-												size="sm"
-												className="h-7 cursor-pointer px-2"
-												aria-label="Display settings"
-											>
-												<Settings2 className="size-3.5" />
-												<span className="ml-1 hidden text-xs @7xl:inline">Display</span>
-											</Button>
-										</PopoverTrigger>
-									</TooltipTrigger>
-									<TooltipContent>Display settings</TooltipContent>
-								</Tooltip>
-								<PopoverContent align="end" className="w-80">
-									<DiffSettingsForm compact />
-								</PopoverContent>
-							</Popover>
-							<div className="hidden items-center gap-3 @5xl:flex">
-								{headerLineCounts ? (
-									<HeaderLineCountsDisplay lineCounts={headerLineCounts} />
-								) : (
-									<>
-										<Skeleton className="h-4 w-12" />
-										<Skeleton className="h-4 w-12" />
-									</>
-								)}
+						<ReviewStatusBanner />
+						<nav className="flex items-center justify-between gap-4 py-2">
+							<div className="flex shrink-0 items-center gap-1">
+								{visibleTabs.map((tab) => (
+									<TabLink
+										key={tab.id}
+										tab={tab}
+										runId={runId}
+										isActive={tab.id === activeTab}
+										countLabel={
+											tab.id === PR_TAB.CHAPTERS
+												? chapterCountLabel
+												: tab.id === PR_TAB.ACTIVITY
+													? activityCountLabel
+													: tab.id === PR_TAB.FILES
+														? fileCountLabel
+														: undefined
+										}
+									/>
+								))}
 							</div>
-						</div>
-					</nav>
+							<div className="flex shrink-0 items-center gap-3 text-sm @xl:gap-6">
+								<CollapseExpandAllButton />
+								<ReviewPanel key={runId} />
+								<Popover>
+									<Tooltip>
+										<TooltipTrigger asChild>
+											<PopoverTrigger asChild>
+												<Button
+													variant="outline"
+													size="sm"
+													className="h-7 cursor-pointer px-2"
+													aria-label="Display settings"
+												>
+													<Settings2 className="size-3.5" />
+													<span className="ml-1 hidden text-xs @7xl:inline">Display</span>
+												</Button>
+											</PopoverTrigger>
+										</TooltipTrigger>
+										<TooltipContent>Display settings</TooltipContent>
+									</Tooltip>
+									<PopoverContent align="end" className="w-80">
+										<DiffSettingsForm compact />
+									</PopoverContent>
+								</Popover>
+								<div className="hidden items-center gap-3 @5xl:flex">
+									{headerLineCounts ? (
+										<HeaderLineCountsDisplay lineCounts={headerLineCounts} />
+									) : (
+										<>
+											<Skeleton className="h-4 w-12" />
+											<Skeleton className="h-4 w-12" />
+										</>
+									)}
+								</div>
+							</div>
+						</nav>
+					</div>
 					<ChapterProvider runId={runId}>
 						{usesPageScroll ? (
 							<div

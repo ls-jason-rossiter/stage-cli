@@ -19,10 +19,12 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Markdown } from "@/components/ui/markdown";
+import { splitChapterTitle } from "@/lib/chapter-change";
 import { useChapterContext } from "@/lib/chapter-context";
 import { SHORTCUT_KEY } from "@/lib/keyboard-shortcuts";
 import { cn } from "@/lib/utils";
 import { ChapterActionsMenu } from "./chapter-actions-menu";
+import { ChapterChangeBadge } from "./chapter-change-badge";
 import { RiskBadge } from "./risk-badge";
 
 interface ChapterNavigatorProps {
@@ -133,10 +135,11 @@ export function ChapterNavigator({
 					</DropdownMenuTrigger>
 					<DropdownMenuContent
 						align="center"
-						className="scrollbar-thin max-h-[60vh] w-[var(--radix-dropdown-menu-trigger-width)] min-w-72 overflow-y-auto"
+						className="scrollbar-thin max-h-[60vh] w-[var(--radix-dropdown-menu-trigger-width)] min-w-80 overflow-y-auto"
 					>
 						{allChapters.map((ch, index) => {
 							const isActive = index === chapterIndex;
+							const { change, title } = splitChapterTitle(ch.title);
 							const isChViewed = viewedChapterIds.has(ch.externalId);
 							const counts = chapterLineCountsMap.get(ch.id);
 							const commentCount = chapterCommentCounts.get(ch.id) ?? 0;
@@ -167,11 +170,12 @@ export function ChapterNavigator({
 									</StatusBadge>
 									<div className="min-w-0 flex-1 space-y-0.5">
 										<Markdown
-											content={ch.title}
+											content={title}
 											inheritSize
 											className="block truncate text-sm [&_.md-p]:my-0 [&_.md-p]:inline"
 										/>
 										<span className="flex items-center gap-1.5 font-medium text-[0.6875rem] opacity-70">
+											{change && <ChapterChangeBadge change={change} isViewed={isChViewed} />}
 											{ch.riskLevel !== null && <RiskBadge level={ch.riskLevel} />}
 											{counts && counts.linesAdded > 0 && (
 												<span className="text-green-600 dark:text-green-500">

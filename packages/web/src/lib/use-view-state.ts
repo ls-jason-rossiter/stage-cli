@@ -1,6 +1,12 @@
-import { type ViewState, ViewStateSchema } from "@stagereview/types/view-state";
+import {
+	VIEW_SYNC_PROBLEM,
+	type ViewState,
+	ViewStateSchema,
+	ViewSyncResultSchema,
+} from "@stagereview/types/view-state";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
+import { toast } from "@/components/ui/sonner";
 import { deriveViewedChapterIds } from "@/lib/derive-viewed-chapter-ids";
 import { useChapters } from "@/lib/use-chapters";
 
@@ -68,21 +74,29 @@ const jsonBodyRequest = (method: "POST" | "DELETE", body: unknown): RequestInit 
 	body: JSON.stringify(body),
 });
 
+/** Marks or unmarks, warning when the change was saved here but didn't reach GitHub. */
+async function syncedFetch(url: string, init: RequestInit): Promise<void> {
+	const { syncProblem } = ViewSyncResultSchema.parse(await jsonFetch<unknown>(url, init));
+	if (!syncProblem) return;
+	toast.warning("Saved in this review, but not on GitHub", {
+		// One toast, however many files are ticked in a row.
+		id: "view-sync-problem",
+		description:
+			syncProblem === VIEW_SYNC_PROBLEM.FILE_CHANGED
+				? "The PR may have changed this code since. Update the review, then tick it again."
+				: "GitHub couldn't be updated. Try again in a moment.",
+	});
+}
+
 // Chapters are addressed by externalId so local view-state survives run
 // regeneration, which means the id alone can match rows in several runs. The
 // body's runId pins the run the user is viewing so the server syncs exactly
 // that run's pull request to GitHub.
 const postChapterView = (runId: string, id: string) =>
-	jsonFetch<unknown>(
-		`/api/chapter-view/${encodeURIComponent(id)}`,
-		jsonBodyRequest("POST", { runId }),
-	);
+	syncedFetch(`/api/chapter-view/${encodeURIComponent(id)}`, jsonBodyRequest("POST", { runId }));
 
 const deleteChapterView = (runId: string, id: string) =>
-	jsonFetch<unknown>(
-		`/api/chapter-view/${encodeURIComponent(id)}`,
-		jsonBodyRequest("DELETE", { runId }),
-	);
+	syncedFetch(`/api/chapter-view/${encodeURIComponent(id)}`, jsonBodyRequest("DELETE", { runId }));
 
 const postKeyChangeView = (id: string) =>
 	jsonFetch<unknown>(`/api/key-change-view/${encodeURIComponent(id)}`, { method: "POST" });
@@ -91,13 +105,13 @@ const deleteKeyChangeView = (id: string) =>
 	jsonFetch<unknown>(`/api/key-change-view/${encodeURIComponent(id)}`, { method: "DELETE" });
 
 const postFileView = (runId: string, path: string) =>
-	jsonFetch<unknown>(
+	syncedFetch(
 		`/api/runs/${encodeURIComponent(runId)}/file-views`,
 		jsonBodyRequest("POST", { path }),
 	);
 
 const deleteFileView = (runId: string, path: string) =>
-	jsonFetch<unknown>(
+	syncedFetch(
 		`/api/runs/${encodeURIComponent(runId)}/file-views`,
 		jsonBodyRequest("DELETE", { path }),
 	);

@@ -27,7 +27,7 @@ export function RiskBadge({ level, className }: RiskBadgeProps) {
 	return (
 		<span
 			className={cn(
-				"inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 font-semibold text-[0.625rem] leading-none",
+				"inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-1.5 py-0.5 font-semibold text-[0.625rem] leading-none",
 				RISK_COLORS[level],
 				className,
 			)}

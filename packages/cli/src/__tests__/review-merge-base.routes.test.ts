@@ -40,7 +40,7 @@ describe("review API — merge base", () => {
 		expect(stderr).toHaveBeenCalledWith(expect.stringContaining("Failed to load GitHub review"));
 	});
 
-	it("hides GitHub threads when the run does not match the PR merge base", async () => {
+	it("sends GitHub threads without lines when the run does not match the PR merge base", async () => {
 		await harness.writeGhShim(REVIEW_QUERY_RESULT, { mergeBaseOid: "d".repeat(40) });
 		const runId = harness.insertRun();
 
@@ -48,7 +48,8 @@ describe("review API — merge base", () => {
 
 		const review = ReviewResponseSchema.parse(JSON.parse(res.body));
 		expect(review.github).toBe("available");
-		expect(review.threads).toHaveLength(0);
+		expect(review.threads.length).toBeGreaterThan(0);
+		expect(review.threads.every((t) => t.startLine === null)).toBe(true);
 		expect(review.hasPendingReview).toBe(true);
 		expect(review.canWriteToGitHub).toBe(false);
 	});

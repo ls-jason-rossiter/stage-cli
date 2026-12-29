@@ -134,7 +134,24 @@ describe("GitHub unmark sync", () => {
 		);
 	});
 
-	it("skips the GitHub unmark when the run's head is no longer the PR's head", async () => {
+	it("unmarks only files the PR hasn't changed since the run, and reports the rest", async () => {
+		await harness.writeGhShim(undefined, {
+			prHeadSha: "8".repeat(40),
+			comparison: { status: "ahead", paths: ["changed.ts"] },
+		});
+		const { runId } = harness.seedRun();
+		const port = await harness.start();
+		const send = (path: string) =>
+			harness.request(port, "DELETE", `/api/runs/${runId}/file-views`, { path });
+
+		expect(JSON.parse((await send("same.ts")).body)).toEqual({ syncProblem: null });
+		expect(JSON.parse((await send("changed.ts")).body)).toEqual({ syncProblem: "file-changed" });
+		expect(await harness.mutationCompletions()).toEqual([
+			{ name: "UnmarkFileAsViewed", path: "same.ts" },
+		]);
+	});
+
+	it("skips the GitHub unmark when it can't tell what changed since the run", async () => {
 		await harness.writeGhShim(undefined, { prHeadSha: "9".repeat(40) });
 		const { runId } = harness.seedRun();
 		const port = await harness.start();

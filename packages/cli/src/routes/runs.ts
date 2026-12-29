@@ -10,6 +10,8 @@ import { asc, eq, inArray } from "drizzle-orm";
 import type { StageDb } from "../db/client.js";
 import { chapter, chapterRun, keyChange } from "../db/schema/index.js";
 import { parseRepoName } from "../git.js";
+import { parseGitHubRepo } from "../github/index.js";
+import { SCOPE_KIND } from "../schema.js";
 import type { Route } from "../server.js";
 import { writeJson } from "./json.js";
 
@@ -104,7 +106,15 @@ function minStartLineInFile(lineRefs: LineRef[], filePath: string): number {
 }
 
 function mapRun(run: ChapterRunRow): ChapterRun {
-	return { id: run.id, repoName: parseRepoName(run.originUrl, run.repoRoot) };
+	const repo = parseGitHubRepo(run.originUrl);
+	return {
+		id: run.id,
+		repoName: parseRepoName(run.originUrl, run.repoRoot),
+		headSha: run.headSha,
+		commitUrl: repo ? `https://github.com/${repo.owner}/${repo.repo}/commit/${run.headSha}` : null,
+		includesUncommitted: run.scopeKind === SCOPE_KIND.WORKING_TREE,
+		generatedAt: run.generatedAt.toISOString(),
+	};
 }
 
 export function runRoutes(db: StageDb): Route[] {

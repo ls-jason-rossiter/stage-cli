@@ -37,7 +37,11 @@ function getFallbackPrefix(line: ParsedReviewCommentDiffLine): string {
 	return " ";
 }
 
-export function ReviewCommentDiffPreview({ thread }: { thread: Thread }) {
+export function ReviewCommentDiffPreview({
+	thread,
+}: {
+	thread: Pick<Thread, "path" | "side" | "startSide" | "diffPreview">;
+}) {
 	const {
 		diffIndicators,
 		backgrounds,

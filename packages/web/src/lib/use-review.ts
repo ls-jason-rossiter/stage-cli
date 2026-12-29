@@ -1,13 +1,14 @@
-import type { CreateCommentThreadBody } from "@stagereview/types/comments";
 import {
 	GITHUB_REVIEW_STATUS,
 	type GitHubCommentCreateBody,
 	type GitHubReplyBody,
 	type GitHubReviewStatus,
 	type PendingReviewComment,
+	type ReviewDrift,
 	type ReviewResponse,
 	ReviewResponseSchema,
 	type ReviewThread,
+	type ReviewWriteBlock,
 	type SubmitReviewBody,
 } from "@stagereview/types/review";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -56,12 +57,13 @@ export interface UseReviewResult {
 	pendingReviewBody: string;
 	isOwnPullRequest: boolean;
 	canWriteToGitHub: boolean;
+	/** Null while the review loads as well as when writes are allowed. */
+	writeBlock: ReviewWriteBlock | null;
+	drift: ReviewDrift | null;
 	error: unknown;
-	// Local comments (CLI-only, work offline).
-	createLocalThread: (input: CreateCommentThreadBody) => Promise<unknown>;
 	// Create a comment directly on the PR, either pending or immediately published.
 	createGitHubComment: (input: GitHubCommentCreateBody) => Promise<void>;
-	replyLocal: (input: { threadId: string; body: string }) => Promise<void>;
+	// Existing local comments (new ones can't be created from the browser).
 	editLocalComment: (input: { commentId: string; body: string }) => Promise<void>;
 	deleteLocalThread: (threadId: string) => Promise<void>;
 	deleteLocalComment: (commentId: string) => Promise<void>;
@@ -115,26 +117,11 @@ export function useReview(runId: string): UseReviewResult {
 	const runPath = (suffix: string) => `/api/runs/${encodeURIComponent(runId)}${suffix}`;
 
 	const m = {
-		createLocalThread: useMutation({
-			onMutate: captureMutationOrigin,
-			mutationFn: (input: CreateCommentThreadBody) =>
-				jsonFetch<unknown>(runPath("/comment-threads"), jsonRequest("POST", input)),
-			onSuccess: (_data, _input, origin) => invalidateReview(origin),
-		}),
 		createGitHubComment: useMutation({
 			onMutate: captureMutationOrigin,
 			mutationFn: (input: GitHubCommentCreateBody) =>
 				jsonFetch(runPath("/review/comment"), jsonRequest("POST", input)),
 			onSuccess: (_data, _input, origin) => invalidateGitHub(origin),
-		}),
-		replyLocal: useMutation({
-			onMutate: captureMutationOrigin,
-			mutationFn: ({ threadId, body }: { threadId: string; body: string }) =>
-				jsonFetch(
-					`/api/comment-threads/${encodeURIComponent(threadId)}/replies`,
-					jsonRequest("POST", { body }),
-				),
-			onSuccess: (_data, _input, origin) => invalidateReview(origin),
 		}),
 		editLocalComment: useMutation({
 			onMutate: captureMutationOrigin,
@@ -215,10 +202,10 @@ export function useReview(runId: string): UseReviewResult {
 		pendingReviewBody: data?.pendingReviewBody ?? "",
 		isOwnPullRequest: data?.isOwnPullRequest ?? false,
 		canWriteToGitHub: data?.canWriteToGitHub ?? false,
+		writeBlock: data?.writeBlock ?? null,
+		drift: data?.drift ?? null,
 		error,
-		createLocalThread: m.createLocalThread.mutateAsync,
 		createGitHubComment: async (i) => void (await m.createGitHubComment.mutateAsync(i)),
-		replyLocal: async (i) => void (await m.replyLocal.mutateAsync(i)),
 		editLocalComment: async (i) => void (await m.editLocalComment.mutateAsync(i)),
 		deleteLocalThread: async (id) => void (await m.deleteLocalThread.mutateAsync(id)),
 		deleteLocalComment: async (id) => void (await m.deleteLocalComment.mutateAsync(id)),

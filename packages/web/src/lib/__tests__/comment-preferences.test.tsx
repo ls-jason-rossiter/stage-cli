@@ -3,7 +3,6 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-	COMMENT_LOCAL_STORAGE_KEY,
 	COMMENT_START_REVIEW_STORAGE_KEY,
 	resolveCommentControls,
 	useCommentPreferences,
@@ -12,74 +11,33 @@ import {
 beforeEach(() => window.localStorage.clear());
 afterEach(cleanup);
 
-const GITHUB_AVAILABLE = {
-	canWriteToGitHub: true,
-	hasPendingReview: false,
-	isGitHubAnchor: true,
-};
-
 describe("resolveCommentControls", () => {
-	it("defaults to a GitHub comment that starts a review", () => {
-		expect(resolveCommentControls({ local: false, startReview: true }, GITHUB_AVAILABLE)).toEqual({
-			local: false,
-			localDisabled: false,
-			startReview: true,
-			showStartReview: true,
-		});
-	});
-
-	it("hides the review choice while Local is selected", () => {
-		expect(resolveCommentControls({ local: true, startReview: true }, GITHUB_AVAILABLE)).toEqual({
-			local: true,
-			localDisabled: false,
-			startReview: false,
-			showStartReview: false,
-		});
-	});
-
-	it("joins a valid pending review and hides a choice that no longer applies", () => {
+	it("offers the stored review choice when GitHub accepts comments", () => {
 		expect(
-			resolveCommentControls(
-				{ local: false, startReview: false },
-				{ ...GITHUB_AVAILABLE, hasPendingReview: true },
-			),
-		).toEqual({
-			local: false,
-			localDisabled: false,
-			startReview: true,
-			showStartReview: false,
-		});
+			resolveCommentControls(false, { canWriteToGitHub: true, hasPendingReview: false }),
+		).toEqual({ startReview: false, showStartReview: true });
 	});
 
-	it("temporarily forces Local when GitHub cannot accept any comment", () => {
+	it("joins a pending review and hides the choice that no longer applies", () => {
 		expect(
-			resolveCommentControls(
-				{ local: false, startReview: true },
-				{ ...GITHUB_AVAILABLE, canWriteToGitHub: false },
-			),
-		).toEqual({
-			local: true,
-			localDisabled: true,
-			startReview: false,
-			showStartReview: false,
-		});
+			resolveCommentControls(false, { canWriteToGitHub: true, hasPendingReview: true }),
+		).toEqual({ startReview: true, showStartReview: false });
+	});
+
+	it("hides the choice when GitHub can't accept comments", () => {
+		expect(
+			resolveCommentControls(true, { canWriteToGitHub: false, hasPendingReview: false })
+				.showStartReview,
+		).toBe(false);
 	});
 });
 
 describe("useCommentPreferences", () => {
-	it("persists both choices independently", () => {
+	it("persists the review choice", () => {
 		const { result } = renderHook(() => useCommentPreferences());
-		expect(result.current.local).toBe(false);
 		expect(result.current.startReview).toBe(true);
-
-		act(() => {
-			result.current.setLocal(true);
-			result.current.setStartReview(false);
-		});
-
-		expect(result.current.local).toBe(true);
+		act(() => result.current.setStartReview(false));
 		expect(result.current.startReview).toBe(false);
-		expect(window.localStorage.getItem(COMMENT_LOCAL_STORAGE_KEY)).toBe("true");
 		expect(window.localStorage.getItem(COMMENT_START_REVIEW_STORAGE_KEY)).toBe("false");
 	});
 });

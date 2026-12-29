@@ -28,6 +28,7 @@ import { toast } from "@/components/ui/sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { KEYBOARD_SHORTCUTS } from "@/lib/keyboard-shortcuts";
 import { useReviewContext } from "@/lib/review-context";
+import { writeBlockMessage } from "@/lib/review-status";
 import { canSubmitReview } from "@/lib/review-submission";
 import { useRemoteDraft } from "@/lib/use-remote-draft";
 import { GITHUB_REVIEW_STATUS } from "@/lib/use-review";
@@ -216,6 +217,10 @@ export function ReviewPanel() {
 
 	const { pendingComments, hasPendingReview, isOwnPullRequest, canWriteToGitHub } = review;
 	const pendingCommentCount = pendingComments.length;
+	const blockedMessage =
+		review.writeBlock === null
+			? "This GitHub review is read-only."
+			: writeBlockMessage(review.writeBlock);
 	if (review.github !== GITHUB_REVIEW_STATUS.AVAILABLE) return null;
 
 	// On your own PR only "Comment" is allowed; coerce the effective event so a stale
@@ -314,14 +319,14 @@ export function ReviewPanel() {
 								</PopoverTrigger>
 							</span>
 						</TooltipTrigger>
-						<TooltipContent>This GitHub review is read-only</TooltipContent>
+						<TooltipContent>{blockedMessage}</TooltipContent>
 					</Tooltip>
 				)}
 				<PopoverContent ref={popoverContentRef} align="end" className="w-[520px] p-4">
 					<p className="font-medium text-sm">Finish your review</p>
 					<p className="mt-0.5 text-muted-foreground text-xs">
 						{!canWriteToGitHub
-							? "This GitHub review is read-only. You can still discard an existing pending review."
+							? `${blockedMessage} You can still discard your pending review.`
 							: pendingCommentCount > 0
 								? `${pendingCommentCount} pending comment${pendingCommentCount === 1 ? "" : "s"} will be published.`
 								: "No pending comments yet — add comments to your review from the diff."}

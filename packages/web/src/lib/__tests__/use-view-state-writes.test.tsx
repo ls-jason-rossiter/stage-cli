@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { toast } from "@/components/ui/sonner";
 import { useViewState } from "../use-view-state";
 import { gate, installFetch, makeFetchScript, makeWrapper } from "./fixtures";
 
@@ -115,6 +116,25 @@ describe("useViewState — writes", () => {
 		expect(
 			script.calls.some((c) => c.method === "DELETE" && c.url === "/api/runs/run1/file-views"),
 		).toBe(true);
+	});
+
+	it("says when a mark was saved here but not on GitHub", async () => {
+		const warning = vi.spyOn(toast, "warning");
+		vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+			if (init?.method === "POST") return Response.json({ syncProblem: "file-changed" });
+			if (url.endsWith("/view-state")) {
+				return Response.json({ chapterIds: [], keyChangeIds: [], filePaths: ["a.ts"] });
+			}
+			return new Response("{}", { status: 404 });
+		});
+		const { Wrapper } = makeWrapper();
+		const { result } = renderHook(() => useViewState("run1"), { wrapper: Wrapper });
+
+		act(() => result.current.markFileViewed("a.ts"));
+
+		await waitFor(() => expect(warning).toHaveBeenCalledOnce());
+		expect(result.current.isFileViewed("a.ts")).toBe(true);
+		warning.mockRestore();
 	});
 
 	it("rolls back optimistic state when the POST fails", async () => {

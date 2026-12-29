@@ -165,7 +165,24 @@ describe("GitHub mark sync", () => {
 		expect(rows.map((r) => r.filePath)).toEqual(["src/foo.ts"]);
 	});
 
-	it("skips the GitHub mark when the run's head is no longer the PR's head", async () => {
+	it("marks only files the PR hasn't changed since the run, and reports the rest", async () => {
+		await harness.writeGhShim(undefined, {
+			prHeadSha: "8".repeat(40),
+			comparison: { status: "ahead", paths: ["changed.ts"] },
+		});
+		const { runId } = harness.seedRun();
+		const port = await harness.start();
+		const send = (path: string) =>
+			harness.request(port, "POST", `/api/runs/${runId}/file-views`, { path });
+
+		expect(JSON.parse((await send("same.ts")).body)).toEqual({ syncProblem: null });
+		expect(JSON.parse((await send("changed.ts")).body)).toEqual({ syncProblem: "file-changed" });
+		expect(await harness.mutationCompletions()).toEqual([
+			{ name: "MarkFileAsViewed", path: "same.ts" },
+		]);
+	});
+
+	it("skips the GitHub mark when it can't tell what changed since the run", async () => {
 		await harness.writeGhShim(undefined, { prHeadSha: "9".repeat(40) });
 		const { runId } = harness.seedRun();
 		const port = await harness.start();

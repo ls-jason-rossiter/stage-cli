@@ -313,6 +313,8 @@ interface GhShimOptions {
 	/** The REST `pulls/:number/reviews` read fails (e.g. transient gh failure). */
 	failRestReviews?: boolean;
 	mergeBaseOid?: string;
+	/** Answer for the reviewed-commit-to-PR-head comparison; `null` fails like an unpushed commit. */
+	drift?: { status: string; ahead_by: number } | null;
 	noPullRequest?: boolean;
 	persistCreatedReview?: boolean;
 	/**
@@ -415,7 +417,11 @@ const reviewPath = ${JSON.stringify(reviewPath)};
 fs.appendFileSync(argvLog, JSON.stringify(args) + "\\n");
 function emit(o) { process.stdout.write(JSON.stringify(o)); }
 function sleep(ms) { if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
-if (args.some((arg) => arg.includes("/compare/"))) {
+if (args.includes("{status, ahead_by}")) {
+  const drift = ${JSON.stringify(options.drift ?? null)};
+  if (drift === null) { process.stderr.write("gh: Not Found (HTTP 404)\\n"); process.exit(1); }
+  emit(drift);
+} else if (args.some((arg) => arg.includes("/compare/"))) {
   const mergeBaseOid = ${JSON.stringify(options.mergeBaseOid ?? MERGE_BASE)};
   if (args.includes("--jq")) process.stdout.write(mergeBaseOid + "\\n");
   else emit({ merge_base_commit: { sha: mergeBaseOid } });

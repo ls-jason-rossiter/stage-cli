@@ -43,7 +43,7 @@ describe("review API — concurrency", () => {
 		expect(log.filter((line) => line.startsWith("add-thread"))).toHaveLength(2);
 	});
 
-	it("rejects a local reply while its thread is being promoted", async () => {
+	it("rejects resolving a local thread while its thread is being promoted", async () => {
 		await harness.writeGhShim(EMPTY_REVIEW, { addThreadDelayMs: 150 });
 		const runId = harness.insertRun();
 		const localThreadId = harness.seedLocalThread();
@@ -57,14 +57,11 @@ describe("review API — concurrency", () => {
 				timeout: 5_000,
 			})
 			.toBe(true);
-		const reply = await harness.request(
-			port,
-			"POST",
-			`/api/comment-threads/${localThreadId}/replies`,
-			{ body: "Too late" },
-		);
+		const update = await harness.request(port, "PATCH", `/api/comment-threads/${localThreadId}`, {
+			resolved: true,
+		});
 
-		expect(reply.status).toBe(409);
+		expect(update.status).toBe(409);
 		expect((await promotion).status).toBe(200);
 	});
 
@@ -92,14 +89,11 @@ describe("review API — concurrency", () => {
 
 		const promotion = addLocalThreadToReview(harness.db, run, localThreadId);
 		expect(isLocalThreadPromotionInFlight(localThreadId)).toBe(true);
-		const reply = await harness.request(
-			port,
-			"POST",
-			`/api/comment-threads/${localThreadId}/replies`,
-			{ body: "Must wait" },
-		);
+		const update = await harness.request(port, "PATCH", `/api/comment-threads/${localThreadId}`, {
+			resolved: true,
+		});
 
-		expect(reply.status).toBe(409);
+		expect(update.status).toBe(409);
 		releaseThread?.();
 		await blocker;
 		await promotion;

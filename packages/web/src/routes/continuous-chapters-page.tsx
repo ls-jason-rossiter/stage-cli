@@ -10,6 +10,7 @@ import {
 	getContentTop,
 	scrollToRenderedLine,
 } from "@/components/chapter/continuous-scroll-into-view";
+import { OutdatedComments } from "@/components/comments/outdated-comments";
 import type { ChapterOverlayProps, CollapseState } from "@/components/files";
 import {
 	FileDiffSection,
@@ -545,6 +546,7 @@ const ContinuousChapterSection = memo(function ContinuousChapterSection({
 }: ContinuousChapterSectionProps) {
 	const { chapter, entries, filePaths } = model;
 	const { view, scrollContainer } = shared;
+	const { outdatedThreads } = useChapterContext();
 	const [focusedFilePath, setFocusedFilePath] = useState<string>();
 	const pendingDisconnectsRef = useRef<Set<() => void>>(new Set());
 	const scrollRequestRef = useRef(0);
@@ -718,6 +720,10 @@ const ContinuousChapterSection = memo(function ContinuousChapterSection({
 		/>
 	);
 
+	const outdatedComments = (
+		<OutdatedComments threads={outdatedThreads.byChapter.get(chapter.id) ?? []} className="mt-4" />
+	);
+
 	const diffs =
 		entries.length === 0 ? (
 			<div className="mt-4 rounded-lg border border-border border-dashed px-4 py-8 text-center text-muted-foreground text-sm">
@@ -764,7 +770,10 @@ const ContinuousChapterSection = memo(function ContinuousChapterSection({
 			>
 				{collapseRegistration}
 				<div className="pt-6">{panel}</div>
-				<div className="min-w-0 pb-6">{diffs}</div>
+				<div className="min-w-0 pb-6">
+					{outdatedComments}
+					{diffs}
+				</div>
 			</section>
 		);
 	}
@@ -782,7 +791,10 @@ const ContinuousChapterSection = memo(function ContinuousChapterSection({
 		>
 			{collapseRegistration}
 			{panel}
-			<div className="min-w-0 flex-1 px-1 pb-6 lg:px-4">{diffs}</div>
+			<div className="min-w-0 flex-1 px-1 pb-6 lg:px-4">
+				{outdatedComments}
+				{diffs}
+			</div>
 		</section>
 	);
 });

@@ -2,11 +2,18 @@ import fs from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import type { CommentThread, CreateCommentThreadBody } from "@stagereview/types/comments";
-import { expect } from "vitest";
+import {
+	COMMENT_AUTHOR_TYPE,
+	type CommentThread,
+	type CreateCommentThreadBody,
+} from "@stagereview/types/comments";
+import { eq } from "drizzle-orm";
 import { closeDb, getDb, type StageDb } from "../db/client.js";
+import { chapterRun } from "../db/schema/index.js";
 import { commentRoutes } from "../routes/comments.js";
 import { insertChaptersFile } from "../runs/import-chapters.js";
+import { LocalCommentThreadStore, toThreadDto } from "../runs/local-comment-threads.js";
+import { deriveScopeKey } from "../runs/scope-key.js";
 import type { ChaptersFile } from "../schema.js";
 import { LOOPBACK_HOST, type ServerHandle, startServer } from "../server.js";
 import { makeFixture, makeRepoContext } from "./fixtures.js";
@@ -105,18 +112,20 @@ export class CommentRouteHarness {
 		};
 	}
 
-	async createThread(
-		port: number,
-		runId: string,
-		overrides: Partial<CreateCommentThreadBody> = {},
-	): Promise<CommentThread> {
-		const response = await this.request(
-			port,
-			"POST",
-			`/api/runs/${runId}/comment-threads`,
-			this.makeThreadBody(overrides),
+	/** Seed a local thread directly: the browser API no longer creates them. */
+	createThread(runId: string, overrides: Partial<CreateCommentThreadBody> = {}): CommentThread {
+		const [run] = this.db.select().from(chapterRun).where(eq(chapterRun.id, runId)).all();
+		if (!run) throw new Error(`Run ${runId} not found`);
+		return toThreadDto(
+			new LocalCommentThreadStore(this.db).create(
+				deriveScopeKey(run),
+				this.makeThreadBody(overrides),
+				COMMENT_AUTHOR_TYPE.USER,
+			),
 		);
-		expect(response.status).toBe(201);
-		return response.body as CommentThread;
+	}
+
+	reply(threadId: string, body: string): { id: string } {
+		return new LocalCommentThreadStore(this.db).reply(threadId, body, COMMENT_AUTHOR_TYPE.USER);
 	}
 }
