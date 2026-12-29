@@ -25,6 +25,35 @@
   <a href="https://github.com/ReviewStage/stage-cli/blob/main/LICENSE"><img src="https://img.shields.io/npm/l/stagereview.svg" alt="license"></a>
 </p>
 
+## About this fork
+
+This is a fork of [ReviewStage/stage-cli](https://github.com/ReviewStage/stage-cli), based on Stage
+0.1.7. It mostly improves reviewing pull requests that keep changing while you read them.
+
+| What's different | Stage 0.1.7 | This fork |
+|------------------|-------------|-----------|
+| **PR gets new commits** | No warning that the review is out of date | A banner says how many commits were added and links to what changed. The header shows the commit you're reviewing |
+| **Updating a review** | Generate every chapter again | [`/stage-refresh`](#update-a-review-after-new-commits) rewrites only the affected chapters and labels them "Updated" or "New" |
+| **Comments on changed lines** | Counted in the chapter's comment badge, but not shown there | Listed under "Outdated comments" in the chapter showing their file |
+| **Viewed files** | Stop syncing with GitHub once the PR has new commits | Keep syncing, except files changed since the review. After a force-push, or when 300 or more files changed, they're saved in the review only |
+| **Comments in the UI** | Can be local or on GitHub | Always go to the GitHub PR. Commenting is turned off when that isn't possible, such as for uncommitted changes |
+| **Resolving a thread** | No progress shown | Shows a spinner |
+
+The npm package is the original Stage and has none of these changes. To use this fork, build it from
+source with Node.js 24 and [pnpm](https://pnpm.io):
+
+```bash
+git clone https://github.com/ls-jason-rossiter/stage-cli.git
+cd stage-cli
+pnpm install
+pnpm build
+npm install -g ./packages/cli
+npx skills add ls-jason-rossiter/stage-cli
+```
+
+Keep the clone, because the installed command runs from it. The install steps below are for the
+original Stage.
+
 ## Install
 
 ```bash
