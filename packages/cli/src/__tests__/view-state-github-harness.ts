@@ -51,6 +51,8 @@ export interface GraphqlCall {
 export interface GhShimOptions {
 	/** headRefOid served by both `gh pr view` and the identity query. */
 	prHeadSha?: string;
+	/** What the compare API reports between the run's head and `prHeadSha`; it fails when unset. */
+	comparison?: { status: string; paths: string[]; fileCount?: number };
 	/** PR number `gh pr view` reports for the checked-out branch; null → "no pull requests found". */
 	branchPrNumber?: number | null;
 	/** Delay (ms) before the shim answers the first mark/unmark mutation, to force overlap. */
@@ -148,6 +150,10 @@ if (args[0] === "pr" && args[1] === "list") {
     headRefOid: ${JSON.stringify(prHeadSha)},
     baseRefName: "main",
   });
+} else if (args.some((a) => a.includes("/compare/"))) {
+  const comparison = ${JSON.stringify(options.comparison ?? null)};
+  if (comparison === null) process.exit(1);
+  emit({ fileCount: comparison.paths.length, ...comparison });
 } else if (args[0] === "api" && args[1] !== "graphql") {
   emit({ user: null });
 } else {

@@ -156,7 +156,47 @@ describe("GET /api/runs/:runId/view-state GitHub merge", () => {
 		expect(await harness.rawCalls()).toEqual([]);
 	});
 
-	it("skips the GitHub merge when the run's head is no longer the PR's head", async () => {
+	it("keeps GitHub's marks on files the PR hasn't changed since the run", async () => {
+		await harness.writeGhShim(
+			[
+				makeViewedFilesPage([
+					{ path: "same.ts", viewerViewedState: FILE_VIEWED_STATE.VIEWED },
+					{ path: "changed.ts", viewerViewedState: FILE_VIEWED_STATE.VIEWED },
+				]),
+			],
+			{ prHeadSha: "8".repeat(40), comparison: { status: "ahead", paths: ["changed.ts"] } },
+		);
+		const { runId } = harness.seedRun();
+
+		const res = await harness.request(
+			await harness.start(),
+			"GET",
+			`/api/runs/${runId}/view-state`,
+		);
+
+		expect(filePaths(res.body)).toEqual(["same.ts"]);
+	});
+
+	it.each([
+		["the PR was force-pushed", "7".repeat(40), { status: "diverged", paths: [] }],
+		["the file list is cut short", "6".repeat(40), { status: "ahead", paths: [], fileCount: 300 }],
+	])("skips the GitHub merge when %s", async (_name, prHeadSha, comparison) => {
+		await harness.writeGhShim(
+			[makeViewedFilesPage([{ path: "a.ts", viewerViewedState: FILE_VIEWED_STATE.VIEWED }])],
+			{ prHeadSha, comparison },
+		);
+		const { runId } = harness.seedRun();
+
+		const res = await harness.request(
+			await harness.start(),
+			"GET",
+			`/api/runs/${runId}/view-state`,
+		);
+
+		expect(filePaths(res.body)).toEqual([]);
+	});
+
+	it("skips the GitHub merge when it can't tell what changed since the run", async () => {
 		await harness.writeGhShim(
 			[
 				makeViewedFilesPage([
@@ -171,14 +211,8 @@ describe("GET /api/runs/:runId/view-state GitHub merge", () => {
 
 		const res = await harness.request(port, "GET", `/api/runs/${runId}/view-state`);
 
-		// GitHub's marks refer to the PR's live head, which this run never
-		// displayed — the read merge is freshness-gated exactly like writes.
 		expect(res.status).toBe(200);
 		expect(filePaths(res.body)).toEqual(["local.ts"]);
-		const viewedFilesCalls = (await harness.graphqlCalls()).filter(
-			(c) => c.name === "GetPullRequestViewedFiles",
-		);
-		expect(viewedFilesCalls).toEqual([]);
 	});
 
 	it("skips the GitHub merge for working-tree runs without calling gh", async () => {

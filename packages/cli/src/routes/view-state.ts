@@ -1,4 +1,9 @@
-import { ChapterViewBodySchema, FileViewBodySchema } from "@stagereview/types/view-state";
+import {
+	ChapterViewBodySchema,
+	FileViewBodySchema,
+	VIEW_SYNC_PROBLEM,
+	type ViewSyncProblem,
+} from "@stagereview/types/view-state";
 import { and, eq, inArray } from "drizzle-orm";
 import type { StageDb } from "../db/client.js";
 import { LOCAL_USER_ID } from "../db/local-user.js";
@@ -11,6 +16,7 @@ import {
 	keyChange,
 	keyChangeView,
 } from "../db/schema/index.js";
+import { getChangedPaths } from "../github/compare.js";
 import {
 	FILE_VIEWED_STATE,
 	type GitHubRepo,
@@ -68,8 +74,10 @@ export function viewStateRoutes(db: StageDb): Route[] {
 				// containing it is viewed — exactly the promotion condition above.
 				// Sibling rows updated by the fan-out stay local-only: GitHub sync is
 				// scoped to the run the user acted in (see initiatingRunPaths).
-				await new GitHubViewSync(db).mark(initiatingRunPaths(promoted, pin.runId));
-				writeJson(res, 200, {});
+				const syncProblem = await new GitHubViewSync(db).mark(
+					initiatingRunPaths(promoted, pin.runId),
+				);
+				writeJson(res, 200, { syncProblem });
 			},
 		},
 		{
@@ -132,8 +140,10 @@ export function viewStateRoutes(db: StageDb): Route[] {
 				// Unmark rule: any chapter-file unview unmarks the path on
 				// GitHub unconditionally, mirroring the file_view clear above — but
 				// only on the initiating run's own PR (see initiatingRunPaths).
-				await new GitHubViewSync(db).unmark(initiatingRunPaths(touched, pin.runId));
-				writeJson(res, 200, {});
+				const syncProblem = await new GitHubViewSync(db).unmark(
+					initiatingRunPaths(touched, pin.runId),
+				);
+				writeJson(res, 200, { syncProblem });
 			},
 		},
 		{
@@ -197,8 +207,8 @@ export function viewStateRoutes(db: StageDb): Route[] {
 					.values({ userId: LOCAL_USER_ID, runId, filePath: parsed.path })
 					.onConflictDoNothing()
 					.run();
-				await new GitHubViewSync(db).mark([{ runId, filePath: parsed.path }]);
-				writeJson(res, 200, {});
+				const syncProblem = await new GitHubViewSync(db).mark([{ runId, filePath: parsed.path }]);
+				writeJson(res, 200, { syncProblem });
 			},
 		},
 		{
@@ -251,8 +261,8 @@ export function viewStateRoutes(db: StageDb): Route[] {
 						)
 						.run();
 				});
-				await new GitHubViewSync(db).unmark([{ runId, filePath: parsed.path }]);
-				writeJson(res, 200, {});
+				const syncProblem = await new GitHubViewSync(db).unmark([{ runId, filePath: parsed.path }]);
+				writeJson(res, 200, { syncProblem });
 			},
 		},
 		{
@@ -586,45 +596,53 @@ interface PullRequestRunContext {
 	headSha: string;
 }
 
-/**
- * A run's pull request after the freshness gate: the live PR when the run's
- * diff is the one the PR currently shows, or why it isn't.
- */
-type FreshPullRequestDecision =
-	| { kind: "fresh"; repoRoot: string; repo: GitHubRepo; prNumber: number; nodeId: string }
+/** A run's live pull request, or why its viewed state can't be shared with it. */
+type PullRequestViewDecision =
+	| {
+			kind: "pull-request";
+			repoRoot: string;
+			repo: GitHubRepo;
+			prNumber: number;
+			nodeId: string;
+			/** Whether the PR still shows the contents this run reviewed at `path`. */
+			isUnchanged: (path: string) => boolean;
+	  }
 	| { kind: "no-pr" }
-	| { kind: "working-tree" }
-	| { kind: "stale-head"; prNumber: number };
+	| { kind: "working-tree" };
 
 /**
- * Resolves a run's PR and gates on diff identity the way review writes are
- * gated (see review.ts's runMatchesPrDiff): only a committed run whose
- * recorded head is still the PR's live head resolves as fresh — anything
- * else reviewed different contents than the PR shows. Shared by GitHub view
- * mutations and the GET read-merge so both apply the exact same gate. The
- * scope check runs before any gh call; gh failures propagate so each caller
- * picks its own degradation.
+ * Resolves a run's PR and gates on contents: GitHub's marks refer to the PR's
+ * live head, so once that moves past the run's head only files that are the
+ * same in both may be shared. Used by GitHub view mutations and the GET
+ * read-merge so both apply the exact same gate. The scope check runs before
+ * any gh call; gh failures propagate so each caller picks its own degradation.
  */
-async function resolveFreshPullRequest(
+async function resolvePullRequestViews(
 	run: PullRequestRunContext,
-): Promise<FreshPullRequestDecision> {
+): Promise<PullRequestViewDecision> {
 	if (run.scopeKind !== SCOPE_KIND.COMMITTED) return { kind: "working-tree" };
 	const prRun = await pullRequestRunTarget(run);
 	if (!prRun) return { kind: "no-pr" };
-	const identity = await getPullRequestIdentity(prRun.repoRoot, prRun.repo, prRun.prNumber);
-	if (identity.headRefOid !== run.headSha) {
-		return { kind: "stale-head", prNumber: prRun.prNumber };
-	}
-	return { kind: "fresh", ...prRun, nodeId: identity.nodeId };
+	const { repoRoot, repo, prNumber } = prRun;
+	const { headRefOid, nodeId } = await getPullRequestIdentity(repoRoot, repo, prNumber);
+	const changedPaths =
+		headRefOid === run.headSha
+			? new Set<string>()
+			: await getChangedPaths(repoRoot, repo, run.headSha, headRefOid);
+	return {
+		kind: "pull-request",
+		...prRun,
+		nodeId,
+		isUnchanged: (path) => changedPaths !== null && !changedPaths.has(path),
+	};
 }
 
 /**
  * Unions GitHub's VIEWED file paths into the local set for GET view-state.
  * Read-side merge only — we deliberately don't seed file_view rows from GitHub,
  * so local state stays purely local and offline semantics are unchanged.
- * Reads are freshness-gated exactly like mutations: GitHub's marks refer to
- * the PR's live head contents, so merging them into a working-tree or
- * stale-head run would collapse files the user never reviewed as displayed.
+ * Files the PR has changed since the run are left out: merging those would
+ * collapse contents the user never reviewed as displayed.
  * GitHub being unreachable degrades to the local paths.
  */
 async function withGitHubViewedPaths(
@@ -632,12 +650,13 @@ async function withGitHubViewedPaths(
 	localPaths: string[],
 ): Promise<string[]> {
 	try {
-		const decision = await resolveFreshPullRequest(run);
-		if (decision.kind !== "fresh") return localPaths;
+		const decision = await resolvePullRequestViews(run);
+		if (decision.kind !== "pull-request") return localPaths;
 		const { files } = await getViewedFiles(decision.repoRoot, decision.repo, decision.prNumber);
 		const union = new Set(localPaths);
 		for (const file of files) {
-			if (file.viewerViewedState === FILE_VIEWED_STATE.VIEWED) union.add(file.path);
+			if (file.viewerViewedState !== FILE_VIEWED_STATE.VIEWED) continue;
+			if (decision.isUnchanged(file.path)) union.add(file.path);
 		}
 		return Array.from(union);
 	} catch (err) {
@@ -655,10 +674,10 @@ async function withGitHubViewedPaths(
  * local writes committed. Entries are removed once a tail settles, so retired
  * pairs don't accumulate.
  */
-const mutationChains = new Map<string, Map<string, Promise<void>>>();
+const mutationChains = new Map<string, Map<string, Promise<unknown>>>();
 
-function chainGitHubMutations(pairs: RunPath[], task: () => Promise<void>): Promise<void> {
-	const tails: Array<Promise<void>> = [];
+function chainGitHubMutations<T>(pairs: RunPath[], task: () => Promise<T>): Promise<T> {
+	const tails: Array<Promise<unknown>> = [];
 	for (const { runId, filePath } of pairs) {
 		const tail = mutationChains.get(runId)?.get(filePath);
 		if (tail) tails.push(tail);
@@ -693,20 +712,18 @@ function chainGitHubMutations(pairs: RunPath[], task: () => Promise<void>): Prom
  * whenever any chapter-file view is removed. Sync is scoped to the initiating
  * run — callers pass only that run's paths (see initiatingRunPaths), so a
  * batch never touches any PR other than the one the user was reviewing.
- * Writes are freshness-gated the way review writes are (see review.ts's
- * runMatchesPrDiff): only a committed run whose recorded head is still the
- * PR's live head may touch the PR — anything else reviewed different
- * contents. Every GitHub failure is logged and swallowed — the local
- * operation always succeeds regardless.
+ * Writes are gated per file (see resolvePullRequestViews), so a file the PR
+ * has since changed is never marked. Failures never fail the request, since
+ * the local operation succeeded; they come back as a problem to show.
  */
 class GitHubViewSync {
 	constructor(private readonly db: StageDb) {}
 
-	mark(paths: RunPath[]): Promise<void> {
+	mark(paths: RunPath[]): Promise<ViewSyncProblem | null> {
 		return this.sync(paths, markFileAsViewed, "viewed");
 	}
 
-	unmark(paths: RunPath[]): Promise<void> {
+	unmark(paths: RunPath[]): Promise<ViewSyncProblem | null> {
 		return this.sync(paths, unmarkFileAsViewed, "unviewed");
 	}
 
@@ -714,9 +731,9 @@ class GitHubViewSync {
 		paths: RunPath[],
 		mutate: (repoRoot: string, pullRequestNodeId: string, path: string) => Promise<void>,
 		verb: "viewed" | "unviewed",
-	): Promise<void> {
+	): Promise<ViewSyncProblem | null> {
 		const [first] = paths;
-		if (!first) return Promise.resolve();
+		if (!first) return Promise.resolve(null);
 		// Enqueued synchronously (before any await) so overlapping requests chain
 		// in the same order their local writes committed.
 		return chainGitHubMutations(paths, () =>
@@ -734,23 +751,7 @@ class GitHubViewSync {
 		filePaths: string[],
 		mutate: (repoRoot: string, pullRequestNodeId: string, path: string) => Promise<void>,
 		verb: "viewed" | "unviewed",
-	): Promise<void> {
-		const target = await this.resolveTarget(runId);
-		if (target === null) return;
-		for (const filePath of filePaths) {
-			try {
-				await mutate(target.repoRoot, target.nodeId, filePath);
-			} catch (err) {
-				console.error(`Failed to sync file ${verb} state to GitHub: ${errorMessage(err)}`);
-			}
-		}
-	}
-
-	/**
-	 * The initiating run's writable PR target, or null (with the reason logged)
-	 * when the run has no PR or is write-gated by the freshness check.
-	 */
-	private async resolveTarget(runId: string): Promise<{ repoRoot: string; nodeId: string } | null> {
+	): Promise<ViewSyncProblem | null> {
 		const [run] = this.db
 			.select({
 				repoRoot: chapterRun.repoRoot,
@@ -768,30 +769,31 @@ class GitHubViewSync {
 		// enqueueing the sync, so the row is guaranteed to exist.
 		if (!run) throw new Error(`Run ${runId} not found for GitHub view sync`);
 
-		let decision: FreshPullRequestDecision;
+		let decision: PullRequestViewDecision;
 		try {
-			decision = await resolveFreshPullRequest(run);
+			decision = await resolvePullRequestViews(run);
 		} catch (err) {
 			console.error(
 				`Failed to resolve the run's pull request for GitHub view sync: ${errorMessage(err)}`,
 			);
-			return null;
+			// A branch run may have no PR at all, so there's nothing to report.
+			return run.prNumber === null ? null : VIEW_SYNC_PROBLEM.FAILED;
 		}
-		switch (decision.kind) {
-			case "no-pr":
-				return null;
-			case "working-tree":
-				console.error(
-					"Skipping GitHub viewed sync: working-tree runs don't review the pull request's commits",
-				);
-				return null;
-			case "stale-head":
-				console.error(
-					`Skipping GitHub viewed sync for pull request #${decision.prNumber}: the run's head commit is no longer the pull request's head`,
-				);
-				return null;
-			case "fresh":
-				return { repoRoot: decision.repoRoot, nodeId: decision.nodeId };
+		if (decision.kind !== "pull-request") return null;
+
+		let problem: ViewSyncProblem | null = null;
+		for (const filePath of filePaths) {
+			if (!decision.isUnchanged(filePath)) {
+				problem ??= VIEW_SYNC_PROBLEM.FILE_CHANGED;
+				continue;
+			}
+			try {
+				await mutate(decision.repoRoot, decision.nodeId, filePath);
+			} catch (err) {
+				console.error(`Failed to sync file ${verb} state to GitHub: ${errorMessage(err)}`);
+				problem = VIEW_SYNC_PROBLEM.FAILED;
+			}
 		}
+		return problem;
 	}
 }

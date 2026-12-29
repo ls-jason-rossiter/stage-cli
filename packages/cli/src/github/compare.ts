@@ -45,3 +45,52 @@ export async function compareCommits(
 		return UNKNOWN;
 	}
 }
+
+const MAX_COMPARED_FILES = 300;
+
+const ChangedPathsSchema = z.object({
+	status: z.string(),
+	fileCount: z.number().int().nonnegative(),
+	paths: z.array(z.string()),
+});
+
+const changedPathsCache = new Map<
+	string,
+	{ value: ReadonlySet<string> | null; expiresAt: number }
+>();
+
+/**
+ * Paths whose contents differ between `base` and a later `head`, including both
+ * sides of a rename. Null when that can't be known: GitHub compares from the
+ * merge base, so after a force-push it misses changes only `base` had, and it
+ * cuts long file lists short.
+ */
+export async function getChangedPaths(
+	repoRoot: string,
+	repo: GitHubRepo,
+	base: string,
+	head: string,
+): Promise<ReadonlySet<string> | null> {
+	const path = `repos/${repo.owner}/${repo.repo}/compare/${base}...${head}`;
+	const cached = changedPathsCache.get(path);
+	if (cached && cached.expiresAt > Date.now()) return cached.value;
+	try {
+		const raw = await ghReadOrThrow(
+			[
+				"api",
+				`${path}?per_page=1`,
+				"--jq",
+				"{status, fileCount: (.files | length), paths: [.files[] | .filename, (.previous_filename // empty)]}",
+			],
+			repoRoot,
+		);
+		const { status, fileCount, paths } = ChangedPathsSchema.parse(JSON.parse(raw));
+		const isComplete = status === "ahead" && fileCount < MAX_COMPARED_FILES;
+		const value = isComplete ? new Set(paths) : null;
+		changedPathsCache.set(path, { value, expiresAt: Number.POSITIVE_INFINITY });
+		return value;
+	} catch {
+		changedPathsCache.set(path, { value: null, expiresAt: Date.now() + FAILURE_TTL_MS });
+		return null;
+	}
+}

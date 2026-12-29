@@ -138,6 +138,9 @@ says how many and links to what changed.
 Comments whose line has since changed appear in an "Outdated comments" section at the top of the
 chapter showing their file, with the code they were made on.
 
+Viewed files keep syncing with GitHub while a review is behind, except files the PR has changed
+since. Those are saved in the review only, and Stage says so.
+
 ### Update a review after new commits
 
 ```
