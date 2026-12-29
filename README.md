@@ -135,6 +135,16 @@ subject to your GitHub permissions.
 The header shows the commit the review was made against. If the PR gains commits afterwards, a banner
 says how many and links to what changed.
 
+### Update a review after new commits
+
+```
+/stage-refresh 123
+```
+
+The agent keeps the chapters that still apply and rewrites only the ones the new commits affect,
+which are labelled "Updated" or "New". If more than 10% of the diff's changed lines differ, it asks
+whether you want a refresh or a full redo. Needs Node 22.13 or later.
+
 ### Additional instructions
 
 Use `.stageinstructions` in the repository root for persistent review guidance, such as project
